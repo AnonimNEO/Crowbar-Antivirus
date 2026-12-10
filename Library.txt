@@ -1,41 +1,53 @@
-Библиотеки Используемые в проекте:
+# Библиотеки, используемые в проекте
 
-Loguru 0.7.3 (опубликована 6 декабря 2024 года) - https://loguru.readthedocs.io/en/stable/index.html
+## Сторонние библиотеки
+
+**Loguru 0.7.3, последняя версия 0.8.0 (опубликована 11 ноября 2026 года)**
+https://loguru.readthedocs.io/en/stable/index.html
 Авторы: delgan.py@gmail.com
-Лицензия: MIT License (MIT License)
+Лицензия: MIT License
 
-DateTime 6.0 (опубликована 25 ноября 2025 года)
-Авторы: Zope Foundation and Contributors - zope-dev@zope.org
-Лицензия: Zope Public License (ZPL 2.1)
-
-Nuitka 2.8.10 (опубликована 23 января 2026 года) - https://nuitka.net/
+**Nuitka 2.8.10, последняя версия 4.4.2 — используется для сборки**
+https://nuitka.net/
 Авторы: Kay.Hayen@gmail.com
-Лицензия: Apache Software License (Apache License, Version 2.0)
+Лицензия: Apache License, Version 2.0
 
-pystray 0.19.5 (опубликована 17 сентября 2023 года)
+**pystray 0.19.5 (опубликована 17 сентября 2023 года)**
 Авторы: moses.palmer@gmail.com
-Лицензия: GNU Lesser General Public License v3 (LGPLv3) (LGPLv3)
+Лицензия: GNU Lesser General Public License v3 (LGPLv3)
 
-psutil 6.1.1 (опубликована 19 декабря 2024 года)
+**psutil 6.1.1, последняя версия 7.2.2 (опубликована 28 января 2026 года)**
 Авторы: g.rodola@gmail.com
-Лицензия: BSD License (BSD-3-Clause)
+Лицензия: BSD-3-Clause
 
-subprocess 0.0.8 (опубликована 16 ноября 2013 года)
-Авторы: sebastian.pawlus@gmail.com
-Лицензия: BSD License (Copyright (c) 2013, Sebastian Pawluś.)
-
-elevate 0.1.3 (опубликована 22 мая 2018 года)
-Авторы: barney.gale@gmail.com
-Лицензия: MIT License (MIT License)
-
-pathlib 1.0.1 (опубликована: 3 сентября 2014 года)
-Авторы: solipsis@pitrou.net
-Лицензия: MIT License (MIT License)
-
-pillow 12.1. (опубликована 2 января 2026 года)
+**Pillow 12.1.x, последняя версия 13.0.0 (опубликована 16 октября 2026 года)**
 Авторы: aclark@aclark.net
 Лицензия: MIT-CMU
 
-speech-recognition-fork 3.8.1.2021.6.14 (опубликована 14 июня 2021 года)
-Авторы: azhang9@gmail.com
-Лицензия: BSD License (BSD)
+**watchdog 7.1.1 (опубликована 20 ноября 2026 года)**
+Авторы: Mickaël Schoentgen и участники проекта
+Лицензия: Apache License, Version 2.0
+
+**WMI 1.5.1 (опубликована 28 апреля 2020 года)**
+Авторы: Tim Golden, mail@timgolden.me.uk
+Сайт: https://github.com/tjguk/wmi
+Лицензия: MIT License
+
+**pywin32 312 (опубликована 4 июня 2026 года) — для win32com.client**
+Авторы: Mark Hammond
+Сайт: https://github.com/mhammond/pywin32
+Лицензия: PSF License
+
+**requests 2.34.2 (опубликована 14 мая 2026 года)**
+Авторы: Kenneth Reitz
+Сайт: https://github.com/psf/requests
+Лицензия: Apache License, Version 2.0
+
+**cryptography 51.0.1 (опубликована 4 декабря 2026 года)**
+Авторы: Python Cryptographic Authority
+Сайт: https://github.com/pyca/cryptography
+Лицензия: Apache License, Version 2.0 или BSD-3-Clause
+
+**ply 3.11 (опубликована 15 февраля 2018 года)**
+Авторы: David Beazley
+Лицензия: BSD-3-Clause
