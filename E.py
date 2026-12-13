@@ -22,11 +22,11 @@ import random
 import os
 
 from RS import RS
-from OF import apply_global_theme, run_component
+from OF import apply_global_theme, run_component, data_reception
 from config import PROGRAM_AUTHENTICATION_CLYTH
 from languages import l
 
-EXIT_VERSION = "1.1.11 Beta"
+EXIT_VERSION = "1.1.12 Beta"
 DYRACHOK_PATH = r"C:\ProgramData\dyrachok.txt"
 
 def check_access_file():
@@ -96,14 +96,8 @@ def captcha_window():
 def E():
     """Выход из программы через несколько капч"""
     try:
-        # Это костыль, чтобы тема применялась к диалоговым окнам
-        root = tk.Tk()
-        root.title(RS())
         from config import THEME, DEFAULT_THEME
-        current_theme = THEME[DEFAULT_THEME]
-        from OF import apply_global_theme
-        apply_global_theme(root, current_theme)
-        root.withdraw()
+        data_reception(THEME[DEFAULT_THEME])
         if check_access_file():
             if messagebox.askyesno(RS(), f'{l("pac")} - {PROGRAM_AUTHENTICATION_CLYTH}\n\n{l("want_exit?")}'):
                 logger.info(f'E - {l("attempting_to_exit")}.')

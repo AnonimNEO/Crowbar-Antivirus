@@ -29,7 +29,7 @@ from config import IMAGES_PATH, PROGRAM_AUTHENTICATION_CLYTH
 from languages import l
 from RS import RS
 
-ABOUT_PROGRAM_VERSION = "0.3.12 Beta"
+ABOUT_PROGRAM_VERSION = "0.3.13 Beta"
 image_references = {}
 er = l("error")
 
@@ -41,13 +41,14 @@ def AP(AUTORUN_MASTER_VERSION=er,
        EXIT_VERSION=er,
        EDIT_CRITICALITY_VERSION=er,
        FILE_EDITOR_VERSION=er,
-       file_manager_version=er,
+       FILE_MANAGER_VERSION=er,
        FILE_REPLACER_VERSION=er,
        GET_FULL_ACCESS_VERSION=er,
        ON_BOARD_PC_VERSION=er,
        OTHER_FUNCTION_VERSION=er,
        PROCESS_MANAGER_VERSION=er,
        RESTART_VERSION=er,
+       REGISTRY_EDITOR_VERSION=er,
        REAL_TIME_PROTECT_VERSION=er,
        REGISTRY_MONITOR_VERSION=er,
        RANDOM_STRING_VERSION=er,
@@ -108,10 +109,11 @@ def AP(AUTORUN_MASTER_VERSION=er,
                 f'{l("program_kernel")}: {TREY_VERSION}\n'
                 f'{l("ARM")}: {AUTORUN_MASTER_VERSION}\n'
                 f'{l("PM")}: {PROCESS_MANAGER_VERSION}\n'
-                f'{l("FM")}: {file_manager_version}\n'
+                f'{l("FM")}: {FILE_MANAGER_VERSION}\n'
                 f'{l("UA")}: {UNLOCK_ALL_VERSION}\n'
                 f'{l("FE")}: {FILE_EDITOR_VERSION}\n'
                 f'{l("RLP")}: {REAL_TIME_PROTECT_VERSION}\n'
+                f'{l("RE")}: {REGISTRY_EDITOR_VERSION}\n'
                 f'{l("SIM")}: {SOFTWARE_INSTALLATION_MANAGER}\n'
                 f'{l("RM")}: {REGISTRY_MONITOR_VERSION}\n'
                 f'---{l("mini_component")}---\n'

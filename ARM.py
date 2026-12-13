@@ -27,6 +27,10 @@ import winreg
 import xml.etree.ElementTree as ET
 import win32com.client
 import os
+# Сервисы
+from contextlib import contextmanager
+import subprocess
+import re
 
 from FE import FE
 from GFA import GFA
@@ -36,7 +40,41 @@ from PM import action_process_by_name
 from config import DEFAULT_THEME, DEFAULT_USER_NAME
 from OF import pac, get_current_disc, get_offline_reg_path, loaded_hive_names, apply_global_theme, extract_filename_from_path, create_menubar
 
-AUTORUN_MASTER_VERSION = "3.7.30 Beta"
+AUTORUN_MASTER_VERSION = "3.9.5 Beta"
+
+# Локальная локализация
+SERVICE_STATE_MAP = {
+    "Running": l("running"),
+    "Stopped": l("stopped"),
+    "Paused": l("paused"),
+    "Start Pending": l("start_pending"),
+    "Stop Pending": l("stop_pending"),
+    "Continue Pending": l("continue_pending"),
+    "Pause Pending": l("pause_pending"),
+}
+SERVICE_START_MAP = {
+    "Auto": l("auto"),
+    "Manual": l("manually"),
+    "Disabled": l("off"),
+    "Boot": l("loading"),
+    "System": {l("system")}
+}
+SERVICE_ACTION_LABELS = {
+    "start": l("launch2"),
+    "stop": l("stop"),
+    "auto": f'{l("turn_on")} {l("autorun")}',
+    "manual": f'{l("turn_on")} {l("launch")} {l("manually")}',
+    "disabled": l("turn_off"),
+    "delete": l("delete"),
+}
+OFFLINE_STATE_TEXT = f'{l("not_available")} в WinRE'
+SERVICE_START_OFFLINE_MAP = {0: "Boot", 1: "System", 2: "Auto", 3: "Manual", 4: "Disabled"}
+SERVICE_START_VALUE = {"auto": 2, "manual": 3, "disabled": 4}
+# Типы записей, которые являются службами Win32 (драйверы 1, 2, 4, 8 не показываем)
+SERVICE_TYPES_WIN32 = {0x10, 0x20, 0x110, 0x120}
+
+# Службы, без которых система или сам ARM (через WMI) не будут работать
+CRITICAL_SERVICES = {"RpcSs", "DcomLaunch", "LSM", "SamSs", "EventLog", "PlugPlay", "Winmgmt"}
 
 # Класс для взаимодействия с Планировщиком Задач в обычной среде
 class TaskSchedulerManager:
@@ -157,8 +195,7 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
         else:
             user_name = DEFAULT_USER_NAME
         # Путь к каталогу автозагрузки оффлайн-системы
-        user_startup_path_str = f"{current_disc}\\Users\\{user_name}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\"
-        user_startup = Path(user_startup_path_str)
+        user_startup = Path(f"{current_disc}\\Users\\{user_name}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\")
     else:
         appdata_path = os.getenv("APPDATA")
 
@@ -171,6 +208,10 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
     c_s = r"SYSTEM\CurrentControlSet\Control"
     c_wl = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
     wow64 = r"SOFTWARE\WOW6432Node\Microsoft"
+    
+    SERVICE_COLUMNS = [l("name"), l("name2"), l("state"), l("launch_type"), f'{l("path")} {l("to_file")}', l("user")]
+    SERVICE_COLUMNS[2]: SERVICE_STATE_MAP.get(state, state)
+    
     ARM_CORE_GLOBALS = {
         "user_startup_path": user_startup,
         "REG_KEYS": {
@@ -233,6 +274,9 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                 return item_data.get(f'{l("name")} {l("parameter")}', "")
             elif current_tab == l("scheduler"):
                 return item_data.get(l("path"), "")
+            elif ARM_GUI_ELEMENTS["current_tab"] == l("services"):
+                columns = tuple(SERVICE_COLUMNS)
+                headings = dict(zip(columns, columns))
             else:
                 return ""
 
@@ -327,7 +371,7 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                 elif value_name == "legalnoticecaption" or value_name == "legalnoticetext":
                     return "0%"
                 else:
-                    return "50%"
+                    return "~50%"
 
             try:
                 with winreg.OpenKey(final_hkey, final_subkey, 0, winreg.KEY_READ) as key:
@@ -703,7 +747,6 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                                     author = elem.text if elem.text else author
 
                                 elif tag == "Enabled":
-                                    # Если текст "false", то задача выключена
                                     if elem.text and elem.text.lower() == "false":
                                         is_enabled = False
 
@@ -733,7 +776,7 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                                 l("state"): l("on") if is_enabled else l("off"),
                                 l("path"): action_path,
                                 l("author"): author,
-                                "TaskPath": str(file_path), # Полный путь к файлу XML
+                                "TaskPath": str(file_path),
                                 "Enabled_raw": is_enabled
                             })
 
@@ -825,6 +868,272 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                     logger.exception(f'ARM - {l("xml_task_delete_error")}')
                     messagebox.showerror(RS(), f'{l("file_delete_error")}:\n{e}')
                     return False
+
+
+
+        def run_sc(args):
+            return subprocess.run(
+                ["sc", *args],
+                capture_output=True,
+                text=True,
+                encoding="cp866",
+                errors="replace",
+                creationflags=subprocess.CREATE_NO_WINDOW
+            )
+
+
+
+        def get_offline_services_list():
+            ARM_data = []
+            try:
+                system_hive = loaded_hive_names["SYSTEM"]
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{system_hive}\\Select") as sel:
+                    current, _ = winreg.QueryValueEx(sel, "Current")
+                services_root = f"{system_hive}\\ControlSet{current:03d}\\Services"
+
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, services_root) as services:
+                    i = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(services, i)
+                        except OSError:
+                            break
+                        i += 1
+                        with winreg.OpenKey(services, name) as key:
+                            try:
+                                service_type = winreg.QueryValueEx(key, "Type")[0]
+                            except OSError:
+                                service_type = 0
+                            if service_type not in SERVICE_TYPES_WIN32:
+                                continue
+                            try:
+                                display = winreg.QueryValueEx(key, "DisplayName")[0] or name
+                            except OSError:
+                                display = name
+                            try:
+                                image = winreg.QueryValueEx(key, "ImagePath")[0]
+                            except OSError:
+                                image = ""
+                            try:
+                                start = winreg.QueryValueEx(key, "Start")[0]
+                            except OSError:
+                                start = 3
+                            try:
+                                account = winreg.QueryValueEx(key, "ObjectName")[0]
+                            except OSError:
+                                account = "LocalSystem"
+
+                        start_raw = SERVICE_START_OFFLINE_MAP.get(start, "Manual")
+                        p = (image or "").strip().strip('"')
+                        win_dir = f"{current_disc}\\Windows"
+                        p = re.sub(r"%systemroot%", lambda m: win_dir, p, flags=re.IGNORECASE)
+                        p = re.sub(r"^\\SystemRoot\\", lambda m: win_dir + "\\", p, flags=re.IGNORECASE)
+                        p = re.sub(r"^[A-Za-z]:", lambda m: current_disc, p)
+
+                        ARM_data.append({
+                            SERVICE_COLUMNS[0]: name,
+                            SERVICE_COLUMNS[1]: display,
+                            SERVICE_COLUMNS[2]: OFFLINE_STATE_TEXT,
+                            SERVICE_COLUMNS[3]: SERVICE_START_MAP.get(start_raw, start_raw),
+                            SERVICE_COLUMNS[4]: p,
+                            SERVICE_COLUMNS[5]: account,
+                            "ServiceName": name,
+                            "ServiceState_raw": "Unknown",
+                            "StartMode_raw": start_raw,
+                        })
+                ARM_data.sort(key=lambda d: d[SERVICE_COLUMNS[0]].lower())
+            except Exception as e:
+                logger.exception('ARM - {l("read_services_error")}')
+                messagebox.showerror(RS(), f'{l("read_services_error")}:\n{e}')
+            return ARM_data
+
+
+
+        def set_offline_service_action(service_name, action, item_id, ARM_GUI_ELEMENTS):
+            if action in ("start", "stop"):
+                messagebox.showinfo(RS(), l("services_is_unavailable"))
+                return False
+
+            def remove_key_tree(path):
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0, winreg.KEY_READ) as k:
+                    subkeys = []
+                    j = 0
+                    while True:
+                        try:
+                            subkeys.append(winreg.EnumKey(k, j))
+                            j += 1
+                        except OSError:
+                            break
+                for sub in subkeys:
+                    remove_key_tree(f"{path}\\{sub}")
+                parent, _, leaf = path.rpartition("\\")
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, parent, 0, winreg.KEY_SET_VALUE) as pk:
+                    winreg.DeleteKey(pk, leaf)
+
+            try:
+                system_hive = loaded_hive_names["SYSTEM"]
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{system_hive}\\Select") as sel:
+                    current, _ = winreg.QueryValueEx(sel, "Current")
+                key_path = f"{system_hive}\\ControlSet{current:03d}\\Services\\{service_name}"
+
+                if action == "delete":
+                    remove_key_tree(key_path)
+                else:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path, 0, winreg.KEY_SET_VALUE) as key:
+                        winreg.SetValueEx(key, "Start", 0, winreg.REG_DWORD, SERVICE_START_VALUE[action])
+
+                logger.success(f'ARM - {l("service")} "{service_name}": {l("task")} {action} {l("completed")}')
+                if action == "delete":
+                    ARM_GUI_ELEMENTS["focus_after_update"] = get_next_item_iid(ARM_GUI_ELEMENTS, item_id)
+                else:
+                    ARM_GUI_ELEMENTS["focus_after_update"] = {"type": "iid", "value": item_id}
+                return True
+            except Exception as e:
+                comment = f"{l("error")} {l("actions")} {action} {l("for")} {l("service")} - {service_name}"
+                logger.exception(f"ARM - {comment}")
+                messagebox.showerror(RS(), f'{comment}:\n{e}')
+                return False
+
+
+
+        def get_services_list():
+            if RUN_IN_RECOVERY:
+                return get_offline_services_list()
+
+            ARM_data = []
+            try:
+                wmi = win32com.client.GetObject("winmgmts:")
+                for svc in wmi.ExecQuery("SELECT * FROM Win32_Service"):
+                    name = svc.Name or ""
+                    state = svc.State or ""
+                    start_mode = svc.StartMode or ""
+                    ARM_data.append({
+                        SERVICE_COLUMNS[0]: name,
+                        SERVICE_COLUMNS[1]: svc.DisplayName or "",
+                        SERVICE_COLUMNS[2]: SERVICE_STATE_MAP.get(state, state),
+                        SERVICE_COLUMNS[3]: SERVICE_START_MAP.get(start_mode, start_mode),
+                        SERVICE_COLUMNS[4]: svc.PathName or "",
+                        SERVICE_COLUMNS[5]: svc.StartName or "",
+                        "ServiceName": name,
+                        "ServiceState_raw": state,
+                        "StartMode_raw": start_mode,
+                    })
+            except Exception as e:
+                logger.exception('ARM - {l("read_services_error")}')
+                messagebox.showerror(RS(), f'{l("read_services_error")}:\n{e}')
+            return ARM_data
+
+
+
+        def set_service_action(service_name, action, item_id, ARM_GUI_ELEMENTS):
+            if RUN_IN_RECOVERY:
+                return set_offline_service_action(service_name, action, item_id, ARM_GUI_ELEMENTS)
+
+            commands = {
+                "start": ["start", service_name],
+                "stop": ["stop", service_name],
+                "auto": ["config", service_name, "start=", "auto"],
+                "manual": ["config", service_name, "start=", "demand"],
+                "disabled": ["config", service_name, "start=", "disabled"],
+                "delete": ["delete", service_name],
+            }
+            if action not in commands:
+                return False
+
+            try:
+                if action == "delete":
+                    run_sc(["stop", service_name])  # Остановка перед удалением, ошибку игнорируем
+
+                result = run_sc(commands[action])
+                output = ((result.stdout or "") + (result.stderr or "")).strip()
+
+                if result.returncode != 0:
+                    logger.error(f'ARM - {l("service")} "{service_name}", {l("actions")} {action}: {output}')
+                    messagebox.showerror(RS(), f'{l("read_services_error")} "{service_name}":\n{output}')
+                    return False
+
+                if DEBUG_MODE:
+                    logger.debug(f'ARM - {l("service")} "{service_name}": {l("actions")} {action} - {l("completed")}')
+                if action == "delete":
+                    ARM_GUI_ELEMENTS["focus_after_update"] = get_next_item_iid(ARM_GUI_ELEMENTS, item_id)
+                else:
+                    ARM_GUI_ELEMENTS["focus_after_update"] = {"type": "iid", "value": item_id}
+                return True
+            except Exception as e:
+                logger.exception(f'ARM - {l("error")} {l("actions")} {action}, {l("service")}: {service_name}')
+                messagebox.showerror(RS(), f'{l("error")}, {l("service")} - "{service_name}":\n{e}')
+                return False
+
+
+
+        def confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, action, item_id):
+            label = SERVICE_ACTION_LABELS.get(action, action)
+            question = None
+
+            if action == "delete":
+                question = f'{l("delete")} {l("service")} "{service_name}"?'
+            elif action == "disabled":
+                question = f'{l("turn_off")} {l("service")} "{service_name}"?'
+
+            if service_name in CRITICAL_SERVICES and action in ("stop", "disabled", "delete"):
+                question = (f'{l("service")} "{service_name}" {l("critic_for_system")}.\n{l("do_you_want")} {label}?')
+
+            if question and not messagebox.askyesno(RS(), question):
+                return
+
+            if set_service_action(service_name, action, item_id, ARM_GUI_ELEMENTS):
+                load_current_tab_data(ARM_GUI_ELEMENTS, ARM_CORE_GLOBALS)
+
+
+
+        def on_services_key(event, ARM_GUI_ELEMENTS):
+            if ARM_GUI_ELEMENTS.get("current_tab") != l("services"):
+                return None
+
+            tree = ARM_GUI_ELEMENTS["tree"]
+            selection = tree.selection()
+            if not selection:
+                return None
+
+            item_id = selection[0]
+            values = tree.item(item_id, "values")
+            service_name = values[0]
+            service_path = values[4]
+            ctrl = bool(event.state & 0x4)
+            shift = bool(event.state & 0x1)
+            key = event.keysym.lower()
+
+            if key == "delete":
+                confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "delete", item_id)
+                return "break"
+
+            if ctrl and key == "c":
+                text = service_name if shift else extract_filename_from_path(service_path, True)
+                tree.clipboard_clear()
+                tree.clipboard_append(text)
+                return "break"
+
+            return None
+
+
+
+        def bind_services_keys(ARM_GUI_ELEMENTS):
+            ARM_GUI_ELEMENTS["tree"].bind(
+                "<Key>",
+                lambda e: on_services_key(e, ARM_GUI_ELEMENTS),
+                add="+"
+            )
+
+
+
+        def get_next_item_iid(ARM_GUI_ELEMENTS, item_id):
+            tree = ARM_GUI_ELEMENTS["tree"]
+            next_id = tree.next(item_id)
+            if not next_id:
+                next_id = tree.prev(item_id)
+            if next_id:
+                return {"type": "iid", "value": next_id}
+            return None
 
 
 
@@ -955,6 +1264,9 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
             elif ARM_GUI_ELEMENTS["current_tab"] == l("scheduler"):
                 columns = (l("name"), l("state"), l("path"), l("author"))
                 headings = dict(zip(columns, columns))
+            elif ARM_GUI_ELEMENTS["current_tab"] == l("services"):
+                columns = tuple(SERVICE_COLUMNS)
+                headings = dict(zip(columns, columns))
 
             ARM_GUI_ELEMENTS["tree"]["columns"] = columns
             ARM_GUI_ELEMENTS["tree"]["show"] = "headings"
@@ -968,24 +1280,19 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                 ARM_GUI_ELEMENTS["tree"].column(col, width=100, anchor=tk.W)
 
             if columns:
-                ARM_GUI_ELEMENTS["tree"].column(columns[0], width=150, anchor=tk.W)
-                if ARM_GUI_ELEMENTS["current_tab"] == "AppInit_DLLs":
-                    ARM_GUI_ELEMENTS["tree"].column(columns[0], width=75, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[1], width=15, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[2], width=15, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[3], width=150, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[4], width=75, anchor=tk.W)
-                if ARM_GUI_ELEMENTS["current_tab"] in [l("registry"), l("system"), "CmdLine"]:
-                    ARM_GUI_ELEMENTS["tree"].column(columns[0], width=100, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[1], width=250, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[2], width=15, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[3], width=50, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[4], width=75, anchor=tk.W)
-                if ARM_GUI_ELEMENTS["current_tab"] == l("scheduler"):
-                    ARM_GUI_ELEMENTS["tree"].column(columns[0], width=175, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[1], width=65, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[2], width=300, anchor=tk.W)
-                    ARM_GUI_ELEMENTS["tree"].column(columns[3], width=50, anchor=tk.W)
+                tree = ARM_GUI_ELEMENTS["tree"]
+                widths_by_tab = {
+                    l("custom"): [150, 100, 100, 100, 100],
+                    "AppInit_DLLs": [75, 15, 15, 150, 75],
+                    l("registry"): [100, 250, 15, 50, 75],
+                    l("system"): [100, 250, 15, 50, 75],
+                    "CmdLine": [100, 250, 15, 50, 75],
+                    l("scheduler"): [175, 65, 300, 50],
+                    l("services"): [180, 200, 110, 70, 380, 150],
+                }
+                widths = widths_by_tab.get(ARM_GUI_ELEMENTS["current_tab"], [150])
+                for col, w in zip(columns, widths):
+                    tree.column(col, width=w, anchor=tk.W)
 
 
 
@@ -1061,13 +1368,16 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                 ARM_GUI_ELEMENTS["treeview_data"] = raw_tasks
 
                 columns = [l("name"), l("state"), l("path"), l("author")]
+            elif current_tab == l("services"):
+                ARM_GUI_ELEMENTS["treeview_data"] = get_services_list()
+                columns = list(SERVICE_COLUMNS)
             else:
                 ARM_GUI_ELEMENTS["treeview_data"] = []
                 columns = []
 
             for item_data in ARM_GUI_ELEMENTS["treeview_data"]:
                 values = [item_data.get(col, "") for col in columns]
-                unique_id = item_data.get("TaskPath") or str(hash(frozenset(item_data.items())))
+                unique_id = item_data.get("ServiceName") or item_data.get("TaskPath") or str(hash(frozenset(item_data.items())))
                 tree.insert("", "end", values=values, tags=("ARM_data",), iid=unique_id, open=True)
 
             restore_focus_after_update(ARM_GUI_ELEMENTS)
@@ -1174,6 +1484,44 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                     menu.add_command(label=f'{l("delete")} {l("file")} {file_name}', command=lambda: confirm_and_delete_file(ARM_GUI_ELEMENTS, task_action_path, file_name, item_id))
                     menu.add_separator()
                     menu.add_command(label=f'{l("delete")} (Delete)', command=lambda: confirm_and_delete_task(ARM_GUI_ELEMENTS, task_path_full, task_name, item_id))
+                elif current_tab == l("services"):
+                    service_name = item_data["ServiceName"]
+                    service_path = item_data[SERVICE_COLUMNS[4]]
+                    file_name = extract_filename_from_path(service_path)
+                    file_path_without_args = extract_filename_from_path(service_path, True)
+                    is_running = item_data["ServiceState_raw"] == "Running"
+                    start_mode = item_data["StartMode_raw"]
+
+                    menu.add_command(label=f'{l("copy_path")} (Ctrl+C)', command=lambda: copy_to_clipboard(master, file_path_without_args))
+                    menu.add_command(label=f'{l("copy")} {l("name")} (Ctrl+Shift+C)', command=lambda: copy_to_clipboard(master, service_name))
+                    menu.add_separator()
+
+                    if not RUN_IN_RECOVERY:
+                        menu.add_command(label='{l("launch2")} (R)',
+                                         state=tk.DISABLED if is_running else tk.NORMAL,
+                                         command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "start", item_id))
+                        menu.add_command(label='{l("stop")} (S)',
+                                         state=tk.NORMAL if is_running else tk.DISABLED,
+                                         command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "stop", item_id))
+                        menu.add_separator()
+                        menu.add_command(label=f'{l("suspend_process_for_name")} {file_name}', command=lambda: action_process_by_name(file_name, 'suspend', DEBUG_MODE))
+                        menu.add_command(label=f'{l("kill_process_for_name")} {file_name}', command=lambda: action_process_by_name(file_name, 'kill', DEBUG_MODE))
+                        menu.add_separator()
+
+                    menu.add_command(label=f'{l("delete")} {l("file")} {file_name}', command=lambda: confirm_and_delete_file(ARM_GUI_ELEMENTS, file_path_without_args, file_name, item_id))
+                    menu.add_separator()
+                    menu.add_command(label='{l("autorun")} (E)',
+                                     state=tk.DISABLED if start_mode == "Auto" else tk.NORMAL,
+                                     command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "auto", item_id))
+                    menu.add_command(label='{l("manually")} (M)',
+                                     state=tk.DISABLED if start_mode == "Manual" else tk.NORMAL,
+                                     command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "manual", item_id))
+                    menu.add_command(label='{l("stop")} (D)',
+                                     state=tk.DISABLED if start_mode == "Disabled" else tk.NORMAL,
+                                     command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "disabled", item_id))
+                    menu.add_separator()
+                    menu.add_command(label='{l("delete")} (Del)',
+                                     command=lambda: confirm_and_service_action(ARM_GUI_ELEMENTS, service_name, "delete", item_id))
 
             try:
                 menu.tk_popup(event.x_root, event.y_root)
@@ -1395,7 +1743,7 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
         ARM_GUI_ELEMENTS["notebook"].pack(pady=10, padx=10, fill="both", expand=True)
         ARM_GUI_ELEMENTS["notebook"].bind("<<NotebookTabChanged>>", lambda e: on_tab_change(e, ARM_GUI_ELEMENTS, ARM_CORE_GLOBALS))
 
-        tab_names = [l("custom"), l("registry"), l("system"), "AppInit_DLLs", "CmdLine", l("scheduler")]
+        tab_names = [l("custom"), l("registry"), l("system"), "AppInit_DLLs", "CmdLine", l("scheduler"), l("services")]
         for tab_name in tab_names:
             frame = ttk.Frame(ARM_GUI_ELEMENTS["notebook"], padding="5 5 5 5")
             ARM_GUI_ELEMENTS["notebook"].add(frame, text=tab_name)

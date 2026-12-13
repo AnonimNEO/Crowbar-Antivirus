@@ -155,6 +155,7 @@ not_cm = False
 not_of = False
 not_pm = False
 not_r = False
+not_re = False
 not_rs = False
 not_run = False
 not_sau = False
@@ -296,7 +297,7 @@ except:
     crowbar_menu_version = "error"
     def CM(a=None, b=None, c=None):
         pass
-    logger.exception(f'T - {l("component_import_error")} MountUnlocker')
+    logger.exception(f'T - {l("component_import_error")} CrowbarMenu')
 
 try:
     from OF import pac, apply_global_theme, get_offline_reg_path, Psutil, run_component, run_component_process, get_user_name, restart_ca, reg_file, run_command, open_with, get_current_disc, load_bush, unload_bush, enable_debug_mode, OTHER_FUNCTION_VERSION, decoy_mode, extract_filename_from_path, launch_ghost, documentation
@@ -337,6 +338,12 @@ except:
     def R():
         pass
     logger.exception(f'T - {l("component_import_error")} Restart')
+
+try:
+    from RE import RE, REGISTRY_EDITOR_VERSION
+except:
+    not_re = True
+    logger.exception(f'T - {l("component_import_error")} RegistryEditor')
 
 try:
     from Run import Run, RUN_VERSION
@@ -413,7 +420,7 @@ try:
             "RLP": not_rlp, "CM": not_cm, "OF": not_of, "PM": not_pm,
             "R": not_r, "RS": not_rs, "Run": not_run, "SAU": not_sau,
             "SP": not_sp, "UA": not_ua, "UM": not_um, "Console": not_console,
-            "CASH": not_cash, "SIM": not_sim, "RM": not_rm,
+            "CASH": not_cash, "SIM": not_sim, "RM": not_rm, "RE": nor_re,
         }
 
         libraries = {
@@ -422,21 +429,21 @@ try:
         }
 
         broken_components = (
-                [f"{c} {name}: {na}" for name, status in components.items() if status] +
-                [f"{li} {name}: {na2}" for name, status in libraries.items() if status]
+            [f"{c} {name}: {na}" for name, status in components.items() if status] +
+            [f"{li} {name}: {na2}" for name, status in libraries.items() if status]
         )
 
         critical_error = (
-                f'{l("critical_fail_detect")}.\n'
-                f'{l("damage")}:\n' +
-                "\n".join(broken_components)
+            f'{l("critical_fail_detect")}.\n'
+            f'{l("damage")}:\n' +
+            "\n".join(broken_components)
         )
         messagebox.showerror(RS(), critical_error)
 except:
     logger.exception(f'T - {l("checking_damage_error")}')
 
 global DEBUG_MODE
-TREY_VERSION = "2.4.40 Beta"
+TREY_VERSION = "2.5.6 Beta"
 ON_BOARD_PC_VERSION = l("not_stable")
 DEBUG_MODE = False
 
@@ -528,6 +535,7 @@ def Crowbar():
                     create_menu_item(not_fr, l("FR"), lambda: run_component(FR, RUN_IN_RECOVERY, current_theme, DEBUG_MODE), "FR"),
                     create_menu_item(not_um, l("UM"), lambda: run_component_process(UM, current_theme, DEBUG_MODE), "UM"),
                     create_menu_item(not_fe, l("FE"), lambda: run_component(FE, None, current_theme), "FE"),
+                    create_menu_item(not_re, l("RE"), lambda: run_component(RE, RUN_IN_RECOVERY, current_theme, DEBUG_MODE), "RE"),
                     #create_menu_item(not_b, l("B"), lambda: run_component(B, RUN_IN_RECOVERY), "B"),
                     create_menu_item(not_sp, l("SP"), lambda: run_component_process(SP, RUN_IN_RECOVERY, current_disc_r, current_theme, DEBUG_MODE), "SP"),
                     create_menu_item(not_cc, l("CC"), lambda: run_component(CC, RUN_IN_RECOVERY), "CC"),

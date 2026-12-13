@@ -38,13 +38,20 @@ from languages import l
 from config import ENCRYPT_LOGS, PROGRAM_AUTHENTICATION_CLYTH, LOG_PATH, T_LOG_TXT, THEME, DEFAULT_USER_NAME
 
 global load_bush
-OTHER_FUNCTION_VERSION = "0.15.2 Beta"
+OTHER_FUNCTION_VERSION = "0.16.0 Beta"
 
 # Глобальные имена загруженных кустов
 loaded_hive_names = {"SYSTEM": "Offline_SYSTEM", "SOFTWARE": "Offline_SOFTWARE", "USER": "Offline_USER"}
 
 # Глобальные имена для загрузки кустов
 HIVE_MAP = {"SYSTEM": "Offline_SYSTEM", "SOFTWARE": "Offline_SOFTWARE", "USER": "Offline_USER"}
+
+EXTRA_HIVE_MAP = {
+    "SAM": "Offline_SAM",
+    "SECURITY": "Offline_SECURITY",
+    "DEFAULT": "Offline_DEFAULT",
+    "USRCLASS": "Offline_USRCLASS",
+}
 
 # Список для отслеживания загруженных кустов
 active_loaded_hives = []
@@ -159,6 +166,19 @@ def pac():
 def documentation():
     if messagebox.askyesno(RS(), l("browser_problem")):
         webbrowser.open("https://anonimneo.github.io/NEO-Organization/Programs/Crowbar/help.html")
+
+
+
+def data_reception(current_theme=False):
+    """Создаём окно с запросом данных, с нужной темой
+    Данный код по большей части костыль."""
+    root = tk.Tk()
+    root.title(RS())
+    if current_theme:
+        apply_global_theme(root, current_theme)
+    root.withdraw()
+
+
 
 
 
@@ -633,6 +653,44 @@ def get_current_disc(RUN_IN_RECOVERY=False):
 
 
 
+def load_all_bushes(current_disc, user=None):
+    """Загружает все кусты офлайн-системы, которые не загружает load_bush."""
+    global active_loaded_hives
+
+    user_name = user or DEFAULT_USER_NAME
+    config_dir = os.path.join(current_disc, "Windows", "System32", "config")
+    user_dir = os.path.join(current_disc, "Users", user_name)
+
+    hive_paths = {
+        EXTRA_HIVE_MAP["SAM"]: os.path.join(config_dir, "SAM"),
+        EXTRA_HIVE_MAP["SECURITY"]: os.path.join(config_dir, "SECURITY"),
+        EXTRA_HIVE_MAP["DEFAULT"]: os.path.join(config_dir, "DEFAULT"),
+        EXTRA_HIVE_MAP["USRCLASS"]: os.path.join(user_dir, "AppData", "Local",
+                                                 "Microsoft", "Windows", "UsrClass.dat"),
+    }
+
+    success_count = 0
+
+    for name, path in hive_paths.items():
+        if name in active_loaded_hives:
+            continue
+
+        if not os.path.exists(path):
+            logger.critical(f'OF/load_all_bushes - {l("bush_not_found")}: {path}')
+            continue
+
+        try:
+            winreg.LoadKey(winreg.HKEY_LOCAL_MACHINE, name, path)
+            active_loaded_hives.append(name)
+            logger.info(f'OF/load_all_bushes - {l("bush")} {name} {l("success_load")} {path}')
+            success_count += 1
+        except Exception:
+            logger.exception(f'OF/load_all_bushes - {l("load_bush_error")} {path}\\{name}')
+
+    return success_count > 0
+
+
+
 def load_bush(current_disc, user=False):
     global active_loaded_hives
 
@@ -669,8 +727,12 @@ def load_bush(current_disc, user=False):
         except:
             logger.exception(f'OF/load_bush - {l("load_bush_error")} {path}\\{name}')
 
+    # Сначала основные кусты (уже загружены выше), затем остальные
+    extra_loaded = load_all_bushes(current_disc, user_name)
+
     # Возвращаем True, если загрузили хотя бы один куст
-    return success_count > 0
+    return success_count > 0 or extra_loaded
+
 
 
 

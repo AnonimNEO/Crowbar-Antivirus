@@ -76,7 +76,7 @@ except Exception as e:
         pass
     def protect_window_from_moving(a=None, b=None):
         pass
-    def create_menubar(a=None, b=None, c=None, d=None, e=None):
+    def create_menubar(a=None, b=None, c=None, d=None, DEBUG_MODE=None):
         pass
     #def CMD():
     #    pass
@@ -91,6 +91,12 @@ try:
     from R import R
 except Exception as e:
     def R():
+        pass
+
+try:
+    from RE import RE
+except:
+    def RE(a=None, b=None, c=None):
         pass
     
 try:
@@ -123,10 +129,9 @@ except Exception as e:
     def UM(a=None):
         pass
 
-from config import PROGRAM_AUTHENTICATION_CLYTH
 from languages import l
 
-CROWBAR_MENU_VERSION = "2.3.21 Beta"
+CROWBAR_MENU_VERSION = "2.3.22 Beta"
 
 def CM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
     """Главное окно программы"""
@@ -274,6 +279,11 @@ def CM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
         #             command=lambda:run_component(CMD))
         #cmd_btn.grid(row=2, column=1, columnspan=1, sticky="nsew", padx=5, pady=5)
         #small_buttons.append(cmd_btn)
+
+        re_btn = ttk.Button(tab_utilities, text=l("RE"),
+                     command=lambda:run_component(RE, RUN_IN_RECOVERY, current_theme, DEBUG_MODE))
+        re_btn.grid(row=2, column=1, columnspan=1, sticky="nsew", padx=5, pady=5)
+        small_buttons.append(re_btn)
 
         r_btn = ttk.Button(tab_utilities, text=l("R"),
                      command=R)
