@@ -11,7 +11,7 @@
 import random
 import string
 
-RANDOM_STRING_VERSION = "1.0.7"
+RANDOM_STRING_VERSION = "1.0.8"
 
 def RS(type=None, dir=None):
     """Функция для генерации строк
@@ -60,7 +60,7 @@ def RS(type=None, dir=None):
 
         return title
     elif type == "ip":
-        return random.randint(1, 256)
+        return random.randint(1, 255)
     elif type == "ping":
         return random.randint(1, 9)
     elif type == "cmd":

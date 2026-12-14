@@ -38,7 +38,7 @@ from languages import l
 from config import ENCRYPT_LOGS, PROGRAM_AUTHENTICATION_CLYTH, LOG_PATH, T_LOG_TXT, THEME, DEFAULT_USER_NAME
 
 global load_bush
-OTHER_FUNCTION_VERSION = "0.16.0 Beta"
+OTHER_FUNCTION_VERSION = "0.16.1 Beta"
 
 # Глобальные имена загруженных кустов
 loaded_hive_names = {"SYSTEM": "Offline_SYSTEM", "SOFTWARE": "Offline_SOFTWARE", "USER": "Offline_USER"}
@@ -836,7 +836,7 @@ def decoy_mode(cycle=False, debug=True):
 
             try:
                 for i in range(3):
-                    key_name = f"Software\\{RS(10)}"
+                    key_name = f"Software\\{RS(dir=10)}"
                     registry_keys.append(key_name)
 
                     try:
@@ -847,12 +847,12 @@ def decoy_mode(cycle=False, debug=True):
                         params = {
                             "UserName": get_random_username(),
                             "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "SystemInfo": f"System_{RS(8)}",
+                            "SystemInfo": f"System_{RS(dir=8)}",
                             "LastAccess": datetime.now().strftime("%H:%M:%S"),
-                            "DataHash": RS(16),
+                            "DataHash": RS(dir=16),
                             "SessionID": f"SID_{randint(1000, 9999)}",
                             "ProcessPID": str(randint(100, 9999)),
-                            "ComputerName": RS(12),
+                            "ComputerName": RS(dir=12),
                             "IPAddress": fake_ips[i],
                             "CollectionData": RS("data")
                         }
