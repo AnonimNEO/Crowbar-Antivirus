@@ -38,7 +38,7 @@ from languages import l
 from config import ENCRYPT_LOGS, PROGRAM_AUTHENTICATION_CLYTH, LOG_PATH, T_LOG_TXT, THEME, DEFAULT_USER_NAME
 
 global load_bush
-OTHER_FUNCTION_VERSION = "0.16.1 Beta"
+OTHER_FUNCTION_VERSION = "0.16.2 Beta"
 
 # Глобальные имена загруженных кустов
 loaded_hive_names = {"SYSTEM": "Offline_SYSTEM", "SOFTWARE": "Offline_SOFTWARE", "USER": "Offline_USER"}
@@ -732,20 +732,6 @@ def load_bush(current_disc, user=False):
 
     # Возвращаем True, если загрузили хотя бы один куст
     return success_count > 0 or extra_loaded
-
-
-
-
-def unload_bush():
-    global active_loaded_hives
-
-    for name in reversed(active_loaded_hives[:]):
-        try:
-            winreg.unloadkey(winreg.HKEY_LOCAL_MACHINE, name)
-            active_loaded_hives.remove(name)
-            logger.success(f'OF/unload_bush - {l("bush")} {name} {l("success_unload")}.')
-        except:
-            logger.exception(f'OF/unload_bush - {l("unload_bush_error")} {name}')
 
 
 

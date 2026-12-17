@@ -300,7 +300,7 @@ except:
     logger.exception(f'T - {l("component_import_error")} CrowbarMenu')
 
 try:
-    from OF import pac, apply_global_theme, get_offline_reg_path, Psutil, run_component, run_component_process, get_user_name, restart_ca, reg_file, run_command, open_with, get_current_disc, load_bush, unload_bush, enable_debug_mode, OTHER_FUNCTION_VERSION, decoy_mode, extract_filename_from_path, launch_ghost, documentation
+    from OF import pac, apply_global_theme, get_offline_reg_path, Psutil, run_component, run_component_process, get_user_name, restart_ca, reg_file, run_command, open_with, get_current_disc, load_bush, enable_debug_mode, OTHER_FUNCTION_VERSION, decoy_mode, extract_filename_from_path, launch_ghost, documentation
 except:
     not_of = True
     def restart_ca():
@@ -443,7 +443,7 @@ except:
     logger.exception(f'T - {l("checking_damage_error")}')
 
 global DEBUG_MODE
-TREY_VERSION = "2.5.7 Beta"
+TREY_VERSION = "2.5.8 Beta"
 ON_BOARD_PC_VERSION = l("not_stable")
 DEBUG_MODE = False
 
@@ -570,7 +570,6 @@ def Crowbar():
                             "get_offline_reg_path": get_offline_reg_path,
                             "get_current_disc": get_current_disc,
                             "load_bush": load_bush,
-                            "unload_bush": unload_bush,
                             "get_user_name": get_user_name,
                             "open_with": open_with,
                             "reg_file": reg_file,
@@ -678,9 +677,6 @@ def Crowbar():
         logger.exception(l("t_critical_error"))
         CM(RUN_IN_RECOVERY, current_theme, current_disc)
     finally:
-        if RUN_IN_RECOVERY:
-            logger.info(f'T - {l("unload_bush")}')
-
         if not RUN_IN_RECOVERY:
             signal.signal(signal.SIGTERM, restart_ca)
 
