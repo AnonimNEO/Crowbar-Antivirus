@@ -26,7 +26,7 @@ from OF import get_user_name, get_current_disc
 from RS import RS
 from config import LOG_PATH, CLEAR_TEMP_LOG
 
-CLEAR_CACHE_VERSION = "0.7.10 Beta"
+CLEAR_CACHE_VERSION = "0.7.11 Beta"
 
 def CC(RUN_IN_RECOVERY):
     """Очистка кэша (%Temp%)"""
@@ -58,7 +58,7 @@ def CC(RUN_IN_RECOVERY):
         log_filename = f"{LOG_PATH}\\{CLEAR_TEMP_LOG}_{current_time}.txt"
         if not os.path.exists(LOG_PATH):
             os.makedirs(LOG_PATH)
-        with open(log_filename, "w") as log_file:
+        with open(log_filename, "w", encoding="utf-8") as log_file:
             log_file.write(f'{l("delete_files_error")}:\n')
             for file in files_not_deleted:
                 log_file.write(f"{file}\n")

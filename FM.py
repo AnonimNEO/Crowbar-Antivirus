@@ -8,7 +8,7 @@
 # Copyleft 🄯 NEO Organization, Departament K 2024 - 2026
 # Coded by AnonimNEO (Github)
 
-FILE_MANAGER_VERSION = "4.11.14 Beta"
+FILE_MANAGER_VERSION = "4.11.15 Beta"
 
 def FM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
     """Главгая функция Компонента ФайловогоМенеджера (точка входа)"""
@@ -1187,7 +1187,7 @@ def FM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
                          return 
 
                     try:
-                        with open(new_path, "w") as new_file:
+                        with open(new_path, "w", encoding="utf-8") as new_file:
                             new_file.write(content)
 
                         logger.info(f'FM - {l("create_file")}:\n{new_path}')

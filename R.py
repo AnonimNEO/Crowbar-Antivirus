@@ -21,9 +21,9 @@ import subprocess
 import os
 
 from languages import l
-from config import RESTART_WINDOWS, RESTART_WINDOWS_BAT
+from config import RESTART_WINDOWS
 
-RESTART_VERSION = "0.9.7 Beta"
+RESTART_VERSION = "0.9.9 Beta"
 
 def R():
     error = 0
@@ -47,7 +47,8 @@ def R():
             subprocess.call(["shutdown", "/r", "/t", f"{time_to_restart}"])
         elif RESTART_WINDOWS == "bat":
             logger.info(f'R - {l("attempt_to_reboot")} bat-{l("file")}')
-            with open(RESTART_WINDOWS_BAT, "w") as bat_file:
+            RESTART_WINDOWS_BAT = f'{RS("data")[:10]}.bat'
+            with open(RESTART_WINDOWS_BAT, "w", encoding="utf-8") as bat_file:
                 bat_file.write(f"shutdown /r /t {time_to_restart}")
             os.startfile(RESTART_WINDOWS_BAT)
     except:

@@ -14,7 +14,7 @@ import tkinter as tk
 # Дата и Время
 from datetime import datetime
 # Работа с реестром
-import winreg as reg
+import winreg
 # Работа с Файлами
 import win32com.client
 import shutil
@@ -24,6 +24,10 @@ import zipfile
 # Работа с выражениями
 import ast
 import re
+# Установка Python и библиотек
+import subprocess
+import tempfile
+import urllib.request
 # Логирование
 try:
     from OF import Logger
@@ -41,17 +45,151 @@ from OF import run_command, apply_global_theme
 # Случайные заголовки
 from RS import RS
 
-SETTINGS_AND_UPDATE_VERSION = "1.2.8 Beta"
+SETTINGS_AND_UPDATE_VERSION = "1.5.8 Beta"
+
+PYTHON_VERSION = "3.12.8"
+PYTHON_LIBRARIES = ["pywin32", "loguru", "nuitka", "psutil", "pystray", "ordered-set"]
+PYTHON_NAME_RE = re.compile(r"^Python 3(\.\d+)*(\s|$)")
+F_COMMENT_RE = re.compile(r"""^#\s*(f(['"]).*\2)\s*$""")
+ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)\s*=")
+SETTINGS_BACKUP_PREFIX = "crowbar_settings"
+
+def get_python_target_dir(arch):
+    major, minor = PYTHON_VERSION.split(".")[:2]
+    return f"C:\\Python{major}{minor}-{arch}"
+
+
+
+def get_python_download_url(arch):
+    file_name = f"python-{PYTHON_VERSION}-amd64.exe" if arch == "x64" else f"python-{PYTHON_VERSION}.exe"
+    return f"https://www.python.org/ftp/python/{PYTHON_VERSION}/{file_name}"
+
+
+
+def python_installed():
+    """Проверяет наличие любого установленного Python 3.x"""
+    # Каталоги установки, которые использует программа
+    for arch in ("x64", "x32"):
+        if os.path.isfile(os.path.join(get_python_target_dir(arch), "python.exe")):
+            return True
+
+    # Записи об установленных программах в реестре
+    uninstall_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    views = [winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+             winreg.KEY_READ | winreg.KEY_WOW64_32KEY]
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for access in views:
+            try:
+                root = winreg.OpenKey(hive, uninstall_path, 0, access)
+            except:
+                continue
+            with root:
+                index = 0
+                while True:
+                    try:
+                        sub_name = winreg.EnumKey(root, index)
+                    except:
+                        break
+                    index += 1
+                    try:
+                        with winreg.OpenKey(root, sub_name, 0, access) as item:
+                            name, _ = winreg.QueryValueEx(item, "DisplayName")
+                    except:
+                        continue
+                    if PYTHON_NAME_RE.match(name):
+                        return True
+    return False
+
+
+
+def install_python(arch):
+    # Проверка до скачивания
+    if python_installed():
+        msg = f'Python 3.x {l("already_installed", SAU_LOCALIZATION)}'
+        logger.info(f'SAU - {msg}')
+        gui.after(0, lambda: messagebox.showinfo("SAU", msg))
+        return None
+
+    url = get_python_download_url(arch)
+    target_dir = get_python_target_dir(arch)
+    installer_path = os.path.join(tempfile.gettempdir(), f"python-{PYTHON_VERSION}-{arch}.exe")
+
+    logger.info(f'SAU - {l("download_start", SAU_LOCALIZATION)} Python {PYTHON_VERSION} {arch}: {url}')
+    try:
+        urllib.request.urlretrieve(url, installer_path)
+
+        args = [
+            installer_path,
+            "/quiet",
+            "InstallAllUsers=1",
+            "PrependPath=1",
+            "Include_pip=1",
+            f"TargetDir={target_dir}",
+        ]
+        logger.info(f'SAU - {l("installation", SAU_LOCALIZATION)} Python {arch} {l("in", SAU_LOCALIZATION)} {target_dir}')
+        result = subprocess.run(args, capture_output=True, text=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode != 0:
+            raise RuntimeError(f'{l("exit_code", SAU_LOCALIZATION)} {result.returncode}')
+    finally:
+        if os.path.exists(installer_path):
+            os.remove(installer_path)
+
+    python_exe = os.path.join(target_dir, "python.exe")
+    if not os.path.isfile(python_exe):
+        raise RuntimeError(f'{l("file_not_found", SAU_LOCALIZATION)} {python_exe}')
+    return python_exe
+
+
+
+def get_python_exe():
+    found = shutil.which("python")
+    if found:
+        return found
+    for arch in ("x64", "x32"):
+        candidate = os.path.join(get_python_target_dir(arch), "python.exe")
+        if os.path.isfile(candidate):
+            return candidate
+    raise RuntimeError(f'Python {l("not_found_install_first", SAU_LOCALIZATION)} Python.')
+
+
+
+def install_library():
+    python_exe = get_python_exe()
+    cmd = [python_exe, "-m", "pip", "install", "--upgrade", *PYTHON_LIBRARIES]
+    logger.info(f'SAU - {l("installing_libraries", SAU_LOCALIZATION)}: {" ".join(PYTHON_LIBRARIES)}')
+    result = subprocess.run(cmd, capture_output=True, text=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode != 0:
+        logger.error(result.stderr)
+        raise RuntimeError(f'pip {l("exit_code", SAU_LOCALIZATION)} {result.returncode}')
+    return True
+
+
+
+def run_in_background(gui, task, on_done):
+    def worker():
+        try:
+            result = task()
+            gui.after(0, lambda r=result: on_done(True, r))
+        except Exception as e:
+            error_text = str(e)
+            logger.exception(f'SAU - {l("background_error", SAU_LOCALIZATION)}')
+            gui.after(0, lambda t=error_text: on_done(False, t))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 
 def compiling_crowbar():
     global COMPILING_COMMAND
-    logger.info(f'{l("launch")} {l("compilations")}...\n{l("launch")} {l("commands")}: {COMPILING_COMMAND}')
+    logger.info(f'{l("launch", SAU_LOCALIZATION)} {l("compilations", SAU_LOCALIZATION)}...\n{l("launch", SAU_LOCALIZATION)} {l("commands", SAU_LOCALIZATION)}: {COMPILING_COMMAND}')
     result = run_command(COMPILING_COMMAND)
     if result == 0:
-        logger.success(l("t_compilation_is_finish"))
+        logger.success(l("t_compilation_is_finish", SAU_LOCALIZATION))
         return True
     else:
-        logger.error(f'{l("command_end_with_code")}: {result}')
+        logger.error(f'{l("command_end_with_code", SAU_LOCALIZATION)}: {result}')
         return False
 
 
@@ -80,11 +218,11 @@ def save_settings(settings_data, config_comments=None):
                 # Добавляем пустую строку для лучшей читаемости
                 config_file.write("\n")
 
-        logger.success(f'SAU - {l("setting_saved_in")} config.py')
+        logger.success(f'SAU - {l("setting_saved_in", SAU_LOCALIZATION)} config.py')
         return True
     except Exception as e:
-        logger.exception(f'SAU - {l("settings_save_error")}')
-        messagebox.showerror(RS(), l("settings_save_error"))
+        logger.exception(f'SAU - {l("settings_save_error", SAU_LOCALIZATION)}')
+        messagebox.showerror(RS(), l("settings_save_error", SAU_LOCALIZATION))
         return False
 
 
@@ -97,17 +235,17 @@ def backup_settings(export=False):
 
         shutil.copy("config.py", backup_filepath)
 
-        logger.info(f'SAU - {l("settings_backup_created_ob_path")}: {backup_filepath}')
+        logger.info(f'SAU - {l("settings_backup_created_ob_path", SAU_LOCALIZATION)}: {backup_filepath}')
 
         if export:
-            messagebox.showinfo(RS(), f'{l("settings_export_success")} {backup_filepath}')
+            messagebox.showinfo(RS(), f'{l("settings_export_success", SAU_LOCALIZATION)} {backup_filepath}')
 
         return backup_filepath
     except Exception as e:
-        logger.exception(f'SAU - {l("settings_backup_created_error")}')
-        messagebox.showerror(RS(), l("settings_backup_created_error"))
+        logger.exception(f'SAU - {l("settings_backup_created_error", SAU_LOCALIZATION)}')
+        messagebox.showerror(RS(), l("settings_backup_created_error", SAU_LOCALIZATION))
         if export:
-            messagebox.showerror(RS(), f'{l("settings_export_error")}:\n{e}')
+            messagebox.showerror(RS(), f'{l("settings_export_error", SAU_LOCALIZATION)}:\n{e}')
         return 0
 
 
@@ -115,22 +253,22 @@ def backup_settings(export=False):
 def extract_archive(ARCHIVE_PATH):
     try:
         if not os.path.exists(ARCHIVE_PATH):
-            comment = f'SAU - {l("archive")} {ARCHIVE_PATH} {l("not_found")}.\n{l("not_compilation")}.'
+            comment = f'SAU - {l("archive", SAU_LOCALIZATION)} {ARCHIVE_PATH} {l("not_found", SAU_LOCALIZATION)}.\n{l("not_compilation", SAU_LOCALIZATION)}.'
             logger.error(comment)
             messagebox.showerror(RS(), comment)
             return False
 
         with zipfile.ZipFile(ARCHIVE_PATH, "r") as zip_ref:
             zip_ref.extractall("", pwd=ARCHIVE_PASSWORD)
-        logger.info(f'SAU - {l("archive")} {ARCHIVE_PATH} {l("success_unpacked")}')
+        logger.info(f'SAU - {l("archive", SAU_LOCALIZATION)} {ARCHIVE_PATH} {l("success_unpacked", SAU_LOCALIZATION)}')
         return True
     except zipfile.BadZipFile:
-        logger.error(f'SAU - {l("bad_archive")}')
-        messagebox.showerror(RS(), l("bad_archive"))
+        logger.error(f'SAU - {l("bad_archive", SAU_LOCALIZATION)}')
+        messagebox.showerror(RS(), l("bad_archive", SAU_LOCALIZATION))
         return False
     except Exception as e:
-        logger.exception(f'SAU - {l("unpacked_archive_error")}')
-        messagebox.showerror(RS(), l("unpacked_archive_error"))
+        logger.exception(f'SAU - {l("unpacked_archive_error", SAU_LOCALIZATION)}')
+        messagebox.showerror(RS(), l("unpacked_archive_error", SAU_LOCALIZATION))
         return False
 
 
@@ -144,55 +282,41 @@ def move_all_files(src_folder, dest_folder):
                 shutil.copytree(src_path, dest_path)
             else:
                 shutil.move(src_path, dest_path)
-        logger.info(f'SAU - {l("content")} {src_folder} {l("moved")} {l("in")} {dest_folder}.')
+        logger.info(f'SAU - {l("content", SAU_LOCALIZATION)} {src_folder} {l("moved")} {l("in")} {dest_folder}.')
     except Exception as e:
-        logger.exception(f'SAU - {l("moved_error")}')
+        logger.exception(f'SAU - {l("moved_error", SAU_LOCALIZATION)}')
 
 
 
-def copy_files():
-    new_image_path = simpledialog.askstring(title=RS(), prompt=l("enter_path_to_image"))
+def build_compiling_command(program_name, icon_path=""):
+    base = "python -m nuitka --follow-imports --standalone --windows-console-mode=disable --onefile --enable-plugin=tk-inter"
+    icon_part = f' --windows-icon-from-ico="{icon_path}"' if icon_path else ""
+    return f"{base}{icon_part} --lto=no --mingw64 {program_name}.py"
 
-    copy = 1
-    if not new_image_path or new_image_path == None:
-        copy = 0
 
-    try:
-        if copy == 1:
-            move_all_files("info_image\\", new_image_path)
-    except PermissionError:
-        comment = f'{l("permission_error")} {l("for_copy_image")} - {new_image_path}'
-        logger.warning(f"SAU - {comment}", e)
-        messagebox.warning(RS(), f"{comment}\n{e}")
-    except FileNotFoundError:
-        messagebox.warning(RS(), f'{l("file_not_found")} {l("for_copy_file")}')
-    except Exception as e:
-        comment = f'SAU - {l("copy_error")} {l("copy_file_error")}'
-        logger.exception(comment)
-        messagebox.error(RS(), comment)
-        return False
 
-    global path_to_copy
-    path_to_copy = simpledialog.askstring(title=RS(), prompt=l("enter_exe_name"))
+def copy_files(image_dest_dir, exe_dest_path):
+    if image_dest_dir:
+        move_all_files("info_image\\", image_dest_dir)
 
-    if not path_to_copy or path_to_copy == None:
+    if not exe_dest_path:
         return False
 
     try:
-        shutil.copy(f"{PROGRAM_NAME}.exe", path_to_copy)
-    except PermissionError:
-        comment = f'SAU - {l("permission_error")} {l("file_not_found")} {l("for_copy")} {PROGRAM_NAME}.exe'
-        logger.error(comment, e)
+        shutil.copy(f"{PROGRAM_NAME}.exe", exe_dest_path)
+    except PermissionError as e:
+        comment = f'SAU - {l("permission_error", SAU_LOCALIZATION)} {l("for_copy", SAU_LOCALIZATION)} {PROGRAM_NAME}.exe'
+        logger.error(f"{comment}: {e}")
         messagebox.showwarning(RS(), comment)
         return False
-    except FileNotFoundError:
-        comment = f'SAU - {l("file_not_found")} {PROGRAM_NAME}.exe'
-        logger.error(comment, e)
+    except FileNotFoundError as e:
+        comment = f'SAU - {l("file_not_found", SAU_LOCALIZATION)} {PROGRAM_NAME}.exe'
+        logger.error(f"{comment}: {e}")
         messagebox.showwarning(RS(), comment)
         return False
-    except Exception as e:
-        logger.exception(f'SAU - {l("copy_error")}')
-        messagebox.showerror(RS(), f'{l("copy_error")} {PROGRAM_NAME}.exe\n{l("copy_exe_error")}.')
+    except Exception:
+        logger.exception(f'SAU - {l("copy_error", SAU_LOCALIZATION)}')
+        messagebox.showerror(RS(), f'{l("copy_error", SAU_LOCALIZATION)} {PROGRAM_NAME}.exe\n{l("copy_exe_error", SAU_LOCALIZATION)}.')
         return False
 
     return True
@@ -212,24 +336,24 @@ def create_lnk(target_path, shortcut_name):
         shortcut.WorkingDirectory = os.path.dirname(target_path) # Рабочий каталог ярлыка
         shortcut.save()
 
-        logger.info(f'SAU - {l("create_lnk_success")}.')
+        logger.info(f'SAU - {l("create_lnk_success", SAU_LOCALIZATION)}.')
     except Exception as e:
-        logger.exception(f'SAU - {l("create_lnk_error")}')
+        logger.exception(f'SAU - {l("create_lnk_error", SAU_LOCALIZATION)}')
 
 
 
 def add_to_autorun(target_path):
     try:
-        registry_key = reg.OpenKey(reg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\", 0, reg.KEY_WRITE)
+        registry_key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\", 0, winreg.KEY_WRITE)
 
-        reg.SetValueEx(registry_key, "Userinit", 0, reg.REG_SZ, f"C:\\Windows\\System32\\userinit.exe, {target_path}")
+        winreg.SetValueEx(registry_key, "Userinit", 0, winreg.REG_SZ, f"C:\\Windows\\System32\\userinit.exe, {target_path}")
 
-        reg.CloseKey(registry_key)
-        logger.info(f'{l("meaning")} Userinit {l("successfully_changed_to")} C:\\Windows\\System32\\userinit.exe, {target_path}')
+        winreg.CloseKey(registry_key)
+        logger.info(f'{l("meaning", SAU_LOCALIZATION)} Userinit {l("successfully_changed_to", SAU_LOCALIZATION)} C:\\Windows\\System32\\userinit.exe, {target_path}')
 
         return True
     except Exception as e:
-        logger.exception(f'SAU - {l("add_to_autorun_error")}')
+        logger.exception(f'SAU - {l("add_to_autorun_error", SAU_LOCALIZATION)}')
         return False
 
 
@@ -248,11 +372,11 @@ def preparing_for_recompilation(settings_data, config_comments):
     try:
         if os.path.exists("T.py"):
             os.rename("T.py", f"{PROGRAM_NAME}.py")
-            logger.info(f'SAU - T.py {l("renamed")} -> {PROGRAM_NAME}.py')
+            logger.info(f'SAU - T.py {l("renamed", SAU_LOCALIZATION)} -> {PROGRAM_NAME}.py')
         else:
-            logger.error(f'SAU - {l("file")} T.py {l("not_found")} {l("renamed")}.')
+            logger.error(f'SAU - {l("file", SAU_LOCALIZATION)} T.py {l("not_found", SAU_LOCALIZATION)} {l("renamed", SAU_LOCALIZATION)}.')
     except Exception as e:
-        raise Exception(f'SAU - {l("error")} {l("when_renaming")} {l("file2")}:\n{e}')
+        raise Exception(f'SAU - {l("error", SAU_LOCALIZATION)} {l("when_renaming", SAU_LOCALIZATION)} {l("file2", SAU_LOCALIZATION)}:\n{e}')
 
     if not compiling_crowbar():
         return False
@@ -262,9 +386,9 @@ def preparing_for_recompilation(settings_data, config_comments):
 
     create_lnk(path_to_copy, RS())
 
-    if messagebox.askyesno(RS(), l("add_program_to_autorun")):
+    if messagebox.askyesno(RS(), l("add_program_to_autorun", SAU_LOCALIZATION)):
         if not add_to_autorun(path_to_copy):
-            messagebox.showerror(RS(), f'{l("add_program_to_autorun_error")}\n{e}')
+            messagebox.showerror(RS(), f'{l("add_program_to_autorun_error", SAU_LOCALIZATION)}\n{e}')
 
     return True
 
@@ -272,7 +396,7 @@ def preparing_for_recompilation(settings_data, config_comments):
 
 def validate_path(path):
     if not isinstance(path, str):
-        return False, l("path_must_string")
+        return False, l("path_must_string", SAU_LOCALIZATION)
     return True, ""
 
 
@@ -283,25 +407,25 @@ def validate_int_with_limit(value, max_value):
         if 1 <= num <= max_value:
             return True, ""
         else:
-            return False, f'{l("number_must_be_1_to")} {max_value}.'
+            return False, f'{l("number_must_be_1_to", SAU_LOCALIZATION)} {max_value}.'
     except ValueError:
-        return False, l("enter_number")
+        return False, l("enter_number", SAU_LOCALIZATION)
 
 
 
 def validate_string_list(value):
     if not isinstance(value, str):
-        return False, l("enter_string")
+        return False, l("enter_string", SAU_LOCALIZATION)
 
     s = value.strip()
     if not s:
-        return False, l("field_cannot_be_empty")
+        return False, l("field_cannot_be_empty", SAU_LOCALIZATION)
 
     # Проверка базовых скобок
     if not ((s.startswith("[") and s.endswith("]")) or
             (s.startswith("(") and s.endswith(")")) or
             (s.startswith("{") and s.endswith("}"))):
-        return False, f'{l("use")}: ["а"], ("а",), {1,2}, {"k":"v"}'
+        return False, f'{l("use", SAU_LOCALIZATION)}: ["а"], ("а",), {1,2}, {"k":"v"}'
 
     try:
         # Пытаемся безопасно превратить строку в объект Python
@@ -310,27 +434,27 @@ def validate_string_list(value):
         # Проверяем, что результат — один из ожидаемых коллекций
         if isinstance(parsed, (list, tuple, set, dict)):
             return True, ""
-        return False, l("must_list")
+        return False, l("must_list", SAU_LOCALIZATION)
 
     except (SyntaxError, ValueError) as e:
-        return False, f'{l("syntaxis_error")}: {e}'
+        return False, f'{l("syntaxis_error", SAU_LOCALIZATION)}: {e}'
     except Exception as e:
-        return False, f'{l("invalid_format")}: {e}'
+        return False, f'{l("invalid_format", SAU_LOCALIZATION)}: {e}'
 
 
 
 def validate_string(value):
     if not isinstance(value, str):
-        return False, l("enter_string")
+        return False, l("enter_string", SAU_LOCALIZATION)
     return True, ""
 
 
 
 def validate_dict_config(value):
     if not isinstance(value, dict):
-        return False, l("must_be_dictionary")
+        return False, l("must_be_dictionary", SAU_LOCALIZATION)
     if "type" not in value:
-        return False, f'{l("dictionary_must_contain_key")} "type"!'
+        return False, f'{l("dictionary_must_contain_key", SAU_LOCALIZATION)} "type"!'
     return True, ""
 
 
@@ -370,7 +494,7 @@ def create_input_widget(frame, variable_name, variable_type, default_value, row_
                 var.set(path)
 
         # Кнопка "Обзор" занимает столбец 2
-        browse_button = ttk.Button(frame, text=l("review"), command=browse_path)
+        browse_button = ttk.Button(frame, text=l("review", SAU_LOCALIZATION), command=browse_path)
         browse_button.grid(row=row_num, column=2, padx=3, pady=1)
 
     elif variable_type == "str_list":
@@ -406,43 +530,44 @@ def create_input_widget(frame, variable_name, variable_type, default_value, row_
 
 
 
-def read_config(user_config=False):
-    comments = {}
-    current_comment = ""
-    try:
-        if user_config:
-            config_path = filedialog.askopenfilename(title=RS(), filetypes=[("Python файлы", "*.py*")])
-        else:
-            # Пытаемся открыть файл config.py, находящийся в том же каталоге
-            config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
-        with open(config_path, "r", encoding="utf-8") as f:
-            for line in f:
-                stripped_line = line.strip()
+def read_config():
+    """Возвращает словарь {имя_переменной: текст_для_интерфейса}.
 
-                # Если строка начинается с символа комментария, сохраняем ее
-                if stripped_line.startswith("# "):
-                    # Удаляем символ комментария и пробелы
-                    current_comment = stripped_line[1:].strip()
+    Формат комментариев над переменной:
+        # f'{l("install")} {l("python")}' <- f-строка, вычисляется программой
+        # Установка питона для компиляции... <- комментарий для разработчиков, программа не трогает
+        python = "3.12.8" <- переменная и её значение"""
+    with open("config.py", encoding="utf-8") as f:
+        lines = [line.rstrip("\n") for line in f]
 
-                # Если строка содержит "="
-                elif "=" in stripped_line and not stripped_line.startswith("# "):
-                    # Извлекаем имя переменной до знака "="
-                    var_name_match = re.match(r"^\s*([a-zA-Z_]\w*)\s*=", stripped_line)
-                    if var_name_match:
-                        var_name = var_name_match.group(1)
-                        if current_comment:
-                            comments[var_name] = current_comment
-                        else:
-                            # Если комментария нет, ставим пустую строку
-                            comments[var_name] = ""
-                        # Сбрасываем текущий комментарий после того, как он был использован
-                        current_comment = ""
-    except FileNotFoundError:
-        logger.error(f'SAU - {l("file")} config.py')
-    except Exception as e:
-        logger.exception(f'SAU - {l("read_comments_error")} config.py')
+    result = {}
+    for i, line in enumerate(lines):
+        match = ASSIGN_RE.match(line)
+        if not match:
+            continue
+        name = match.group(1)
 
-    return comments
+        # Собираем непрерывный блок комментариев непосредственно над переменной
+        block = []
+        j = i - 1
+        while j >= 0 and lines[j].lstrip().startswith("#"):
+            block.insert(0, lines[j].strip())
+            j -= 1
+
+        text = ""
+        for comment in reversed(block): # ищем последнюю f-строку
+            f_match = F_COMMENT_RE.match(comment)
+            if f_match:
+                expr = f_match.group(1)
+                try:
+                    text = ast.literal_eval(expr) if False else eval(expr, {"l": l, "__builtins__": {}}, {})
+                except:
+                    logger.exception(f'SAU - {l("error", SAU_LOCALIZATION)}')
+                    text = l("error", SAU_LOCALIZATION)
+                continue
+
+        result[name] = text or name
+    return result
 
 
 
@@ -451,7 +576,7 @@ def crowbar_settings(current_theme):
 
     SAU_GUI = tk.Tk()
     SAU_GUI.title(RS())
-    SAU_GUI.geometry("435x500")
+    SAU_GUI.geometry("450x550")
 
     SAU_GUI.focus_set()
 
@@ -470,12 +595,9 @@ def crowbar_settings(current_theme):
     canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-1*(e.delta/120)), "units"))
 
     frame = ttk.Frame(canvas)
-    # Создаем внутреннее окно и сохраняем его ID
     canvas_window_id = canvas.create_window((0, 0), window=frame, anchor="nw")
 
-    # Функция для привязки: она будет вызываться при изменении размера холста
     def on_canvas_configure(event):
-        # Используем ID для установки ширины внутреннего фрейма равной ширине холста
         canvas.itemconfig(canvas_window_id, width=event.width)
         canvas.configure(scrollregion=canvas.bbox("all"))
 
@@ -484,8 +606,100 @@ def crowbar_settings(current_theme):
     notebook = ttk.Notebook(frame)
     notebook.pack(fill="both", expand=True, padx=5, pady=5)
 
+    build_tab = ttk.Frame(notebook)
+    notebook.add(build_tab, text=l("main", SAU_LOCALIZATION))
+
+    build_frame = ttk.Frame(build_tab)
+    build_frame.pack(fill="x", padx=8, pady=8)
+    build_frame.grid_columnconfigure(0, weight=0)
+    build_frame.grid_columnconfigure(1, weight=1)
+    build_frame.grid_columnconfigure(2, weight=0)
+
+    default_icon = "icon\\T_icon.ico" if os.path.isfile("icon\\T_icon.ico") else ""
+
+    name_var = tk.StringVar(value="")
+    archive_var = tk.StringVar(value="")
+    icon_var = tk.StringVar(value=default_icon)
+    image_dir_var = tk.StringVar(value="")
+    exe_dest_var = tk.StringVar(value="")
+
+    def browse_file(var, filetypes):
+        path = filedialog.askopenfilename(parent=SAU_GUI, filetypes=filetypes)
+        if path:
+            var.set(os.path.normpath(path))
+
+    def browse_dir(var):
+        path = filedialog.askdirectory(parent=SAU_GUI)
+        if path:
+            var.set(os.path.normpath(path))
+
+    def browse_save_exe(var):
+        path = filedialog.asksaveasfilename(parent=SAU_GUI, defaultextension=".exe",
+                                            filetypes=[(f'EXE {l("file", SAU_LOCALIZATION)}', "*.exe")])
+        if path:
+            var.set(os.path.normpath(path))
+
+    build_fields = [
+        (l("program_name", SAU_LOCALIZATION), name_var, None),
+        (f'{l("archive", SAU_LOCALIZATION)} {l("with_code", SAU_LOCALIZATION)}', archive_var,
+         lambda v=archive_var: browse_file(v, [(f'ZIP {l("archive", SAU_LOCALIZATION)}', "*.zip")])),
+        (f'{l("icon", SAU_LOCALIZATION)} ({l("optional", SAU_LOCALIZATION)})', icon_var,
+         lambda v=icon_var: browse_file(v, [(l("icon", SAU_LOCALIZATION), "*.ico")])),
+        (f'{l("dir", SAU_LOCALIZATION)} {l("for", SAU_LOCALIZATION)} info_image ({l("optional", SAU_LOCALIZATION)})', image_dir_var,
+         lambda v=image_dir_var: browse_dir(v)),
+        (f'{l("installation_path", SAU_LOCALIZATION)} EXE', exe_dest_var,
+         lambda v=exe_dest_var: browse_save_exe(v)),
+    ]
+
+    for row_idx, (text, var, browse_cmd) in enumerate(build_fields):
+        ttk.Label(build_frame, text=text).grid(row=row_idx, column=0, padx=3, pady=4, sticky=tk.W)
+        ttk.Entry(build_frame, textvariable=var).grid(row=row_idx, column=1, padx=3, pady=4, sticky=tk.EW)
+        if browse_cmd:
+            ttk.Button(build_frame, text=l("review", SAU_LOCALIZATION), command=browse_cmd).grid(
+                row=row_idx, column=2, padx=3, pady=4, sticky=tk.E
+            )
+
+    install_buttons = []
+    install_status = ttk.Label(build_tab, text=l("ready", SAU_LOCALIZATION))
+
+    def set_install_state(state):
+        for btn in install_buttons:
+            btn.config(state=state)
+
+    def start_task(task, ok_text):
+        set_install_state("disabled")
+        install_status.config(text=l("in_progress_wait", SAU_LOCALIZATION))
+
+        def on_done(success, result):
+            set_install_state("normal")
+            install_status.config(text=l("ready", SAU_LOCALIZATION))
+            if success and result is False:
+                messagebox.showinfo(RS(), f'Python 3.x {l("already_installed")}', SAU_LOCALIZATION)
+            elif success:
+                messagebox.showinfo(RS(), ok_text)
+            else:
+                messagebox.showerror(RS(), f'{l("error")}: {result}', SAU_LOCALIZATION)
+
+        run_in_background(SAU_GUI, task, on_done)
+
+    buttons_frame = ttk.Frame(build_tab)
+    buttons_frame.pack(fill="x", padx=8, pady=(0, 8))
+
+    btn_python_x32 = ttk.Button(buttons_frame, text=f'{l("install", SAU_LOCALIZATION)} Python x32',
+                                command=lambda: start_task(lambda: install_python("x32"), f'Python x32 {l("already_installed", SAU_LOCALIZATION)}'))
+    btn_python_x64 = ttk.Button(buttons_frame, text=f'{l("install", SAU_LOCALIZATION)} Python x64',
+                                command=lambda: start_task(lambda: install_python("x64"), f'Python x64 {l("already_installed", SAU_LOCALIZATION)}'))
+    btn_libraries = ttk.Button(buttons_frame, text=f'{l("install", SAU_LOCALIZATION)} {l("libraries")}',
+                               command=lambda: start_task(install_library, f'{l("libraries", SAU_LOCALIZATION)} {l("already_installed", SAU_LOCALIZATION)}'))
+
+    for btn in (btn_python_x32, btn_python_x64, btn_libraries):
+        btn.pack(fill="x", pady=3)
+        install_buttons.append(btn)
+
+    install_status.pack(fill="x", padx=3, pady=(4, 0))
+
     general_tab = ttk.Frame(notebook)
-    notebook.add(general_tab, text=f'{l("pac")} - {PROGRAM_AUTHENTICATION_CLYTH}')
+    notebook.add(general_tab, text=l("SAU", SAU_LOCALIZATION))
 
     general_frame = ttk.Frame(general_tab)
     general_frame.pack(padx=0, pady=0, fill="x")
@@ -496,14 +710,23 @@ def crowbar_settings(current_theme):
 
     widgets = {}
 
+    kpp_tab = ttk.Frame(notebook)
+    notebook.add(kpp_tab, text=f'{l("pac", SAU_LOCALIZATION)} - {PROGRAM_AUTHENTICATION_CLYTH}')
+
+    kpp_text = tk.Text(kpp_tab, wrap="word", height=8, padx=8, pady=8)
+    kpp_text.insert("1.0", f'{l("pac_text", SAU_LOCALIZATION)}.\n\n{l("pac_text2", SAU_LOCALIZATION)}')
+    kpp_text.config(state="disabled")
+    kpp_text.pack(fill="both", expand=True, padx=8, pady=8)
+
     def get_variable_type(var_name, var_value):
         type_mapping = {
             "str_path": ["settings_path", "log_path", "images_path"],
-            "int": ["clyth", "ultimate_load_cpu", "ultimate_load_ram", "time_sleep_to_scan", 
-                   "time_to_update_process_list", "time_to_close_window", "time_sleep_to_close_question", 
-                   "time_sleep_to_close_question2"],
+            "int": ["clyth", "ultimate_load_cpu", "ultimate_load_ram", "time_sleep_to_scan",
+                    "time_to_update_process_list", "time_to_close_window", "time_sleep_to_close_question",
+                    "time_sleep_to_close_question2"],
             "bool": ["message", "alert_sound", "reboot_os", "force_software", "animation_defolt"],
-            "str_list": ["bad_process", "exception_process", "black_theme", "dark_theme", "white_theme", "red_theme", "gray_theme", "orange_theme", "lime_theme", "theme"],
+            "str_list": ["bad_process", "exception_process", "black_theme", "dark_theme", "white_theme",
+                         "red_theme", "gray_theme", "orange_theme", "lime_theme", "theme"],
         }
 
         if isinstance(var_value, dict) and "type" in var_value:
@@ -515,23 +738,18 @@ def crowbar_settings(current_theme):
 
         return "str", var_name
 
-    # Создаем виджеты для каждой переменной из config.py
     row_counter = 0
     for var_name, var_value in config.__dict__.items():
-        # Не пропускаем специальные переменные
         if var_name.startswith("__"):
             continue
 
         if var_name in globals() or var_name in locals():
             continue
 
-        # Получаем тип и отображаемое имя переменной
         var_type, display_name = get_variable_type(var_name, var_value)
 
-        # Извлекаем значение если переменная словарь
         actual_value = var_value.get("value", var_value) if isinstance(var_value, dict) and "value" in var_value else var_value
 
-        # Добавляем метку с комментарием перед созданием виджета
         comment_text = config_comments.get(var_name, "")
         if comment_text:
             comment_label = ttk.Label(general_frame, text=comment_text, foreground="gray")
@@ -548,26 +766,47 @@ def crowbar_settings(current_theme):
             "error_label": error_label,
             "comment": comment_text,
         }
-        # Увеличиваем счетчик на 1 или 2, в зависимости от того, есть ли метка ошибки снизу
         row_counter += row_increment_step
 
     def delete_item(path):
         try:
             if os.path.isdir(path):
                 shutil.rmtree(path)
-                logger.info(f'SAU - {l("delete_dir")}: {path}')
+                logger.info(f'SAU - {l("delete_dir", SAU_LOCALIZATION)}: {path}')
             else:
                 os.remove(path)
-                logger.info(f"SAU - {file_delete}: {path}")
+                logger.info(f'SAU - {l("delete_file", SAU_LOCALIZATION)}: {path}')
 
             return True
         except Exception as e:
-            logger.exception(f'SAU - {l("delete_error")} {path}')
-            messagebox.showerror(RS(), f'{l("delete_error")} {path}:\n{e}')
-
-
+            logger.exception(f'SAU - {l("delete_error", SAU_LOCALIZATION)} {path}')
+            messagebox.showerror(RS(), f'{l("delete_error", SAU_LOCALIZATION)} {path}:\n{e}')
+            return False
 
     def apply_settings():
+        global PROGRAM_NAME, ARCHIVE_PATH, COMPILING_COMMAND, path_to_copy
+
+        program_name = name_var.get().strip()
+        archive_path = archive_var.get().strip()
+        icon_path = icon_var.get().strip()
+        image_dir = image_dir_var.get().strip()
+        exe_dest = exe_dest_var.get().strip()
+
+        if not program_name:
+            messagebox.showerror(RS(), l("enter_program_name", SAU_LOCALIZATION))
+            return
+        if not os.path.isfile(archive_path):
+            messagebox.showerror(RS(), f'{l("archive", SAU_LOCALIZATION)} {archive_path} {l("not_found", SAU_LOCALIZATION)}')
+            return
+        if icon_path and not os.path.isfile(icon_path):
+            messagebox.showerror(RS(), f'{l("file_not_found", SAU_LOCALIZATION)}: {icon_path}')
+            return
+
+        PROGRAM_NAME = program_name
+        ARCHIVE_PATH = archive_path
+        COMPILING_COMMAND = build_compiling_command(program_name, icon_path)
+        path_to_copy = exe_dest
+
         settings_data = {}
         config_comments_to_save = {}
         valid = True
@@ -576,7 +815,7 @@ def crowbar_settings(current_theme):
             value = widget_data["var"].get()
             var_type = widget_data["type"]
             error_label = widget_data["error_label"]
-            error_label.config(text="") 
+            error_label.config(text="")
             config_comments_to_save[var_name] = widget_data["comment"]
 
             is_valid = True
@@ -584,33 +823,32 @@ def crowbar_settings(current_theme):
 
             if not value and var_type != "bool":
                 is_valid = False
-                error_message = l("field_cannot_be_empty")
-            
+                error_message = l("field_cannot_be_empty", SAU_LOCALIZATION)
+
             elif var_type == "int":
                 is_valid, error_message = validate_int_with_limit(value, 99)
                 if is_valid:
                     settings_data[var_name] = int(value)
-            
-            elif var_type in ("str_list", "dict"): # Объединяем проверку коллекций
+
+            elif var_type in ("str_list", "dict"):
                 is_valid, error_message = validate_string_list(value)
                 if is_valid:
                     try:
-                        # Если валидация прошла, сохраняем уже объект, а не строку
                         settings_data[var_name] = ast.literal_eval(value.strip())
                     except Exception as e:
                         is_valid = False
-                        error_message = f'{l("parsing_error")}: {e}'
-                        logger.exception(l("parsing_error"))
+                        error_message = f'{l("parsing_error", SAU_LOCALIZATION)}: {e}'
+                        logger.exception(l("parsing_error", SAU_LOCALIZATION))
 
             elif var_type == "str_path":
                 is_valid, error_message = validate_path(value)
                 if is_valid:
                     settings_data[var_name] = value
-            
+
             elif var_type == "bool":
                 settings_data[var_name] = value == "True"
-            
-            else: # str
+
+            else:
                 is_valid, error_message = validate_string(value)
                 if is_valid:
                     settings_data[var_name] = value
@@ -620,49 +858,52 @@ def crowbar_settings(current_theme):
                 valid = False
 
         if not valid:
-            messagebox.showerror(RS(), l("fix_problem_in_fields"))
+            messagebox.showerror(RS(), l("fix_problem_in_fields", SAU_LOCALIZATION))
             return
 
-        if not messagebox.askyesno(RS(), l("recompilation_required_continue")):
+        if not messagebox.askyesno(RS(), l("recompilation_required_continue", SAU_LOCALIZATION)):
             return
 
-        # Блокируем интерфейс
         set_ui_state("disabled")
 
         def run_compilation():
             try:
-                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("create_backup")), progress_bar.config(value=10)])
-                if not backup_settings(): raise Exception(l("create_backup_error"))
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("create_backup", SAU_LOCALIZATION)), progress_bar.config(value=10)])
+                if not backup_settings():
+                    raise Exception(l("create_backup_error", SAU_LOCALIZATION))
 
-                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("save_settings")), progress_bar.config(value=25)])
-                if not save_settings(settings_data, config_comments_to_save): raise Exception(l("save_settings_error"))
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("save_settings", SAU_LOCALIZATION)), progress_bar.config(value=25)])
+                if not save_settings(settings_data, config_comments_to_save):
+                    raise Exception(l("save_settings_error", SAU_LOCALIZATION))
 
-                SAU_GUI.after(0, lambda: (compilation_label.config(text=l("unpacking_source_code")), progress_bar.config(value=40)))
-                if not extract_archive(ARCHIVE_PATH): raise Exception(l("unpacking_source_code_error"))
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("unpacking_source_code", SAU_LOCALIZATION)), progress_bar.config(value=40)])
+                if not extract_archive(ARCHIVE_PATH):
+                    raise Exception(l("unpacking_source_code_error", SAU_LOCALIZATION))
 
-                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("preparing_files")), progress_bar.config(value=50)])
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("preparing_files", SAU_LOCALIZATION)), progress_bar.config(value=50)])
                 if os.path.exists("T.py"):
                     if os.path.exists(f"{PROGRAM_NAME}.py"):
                         os.remove(f"{PROGRAM_NAME}.py")
                     os.rename("T.py", f"{PROGRAM_NAME}.py")
-                    logger.info(f'SAU - {l("file")} {l("success")} {l("renamed")} {PROGRAM_NAME}.py')
+                    logger.info(f'SAU - {l("file", SAU_LOCALIZATION)} {l("success", SAU_LOCALIZATION)} {l("renamed", SAU_LOCALIZATION)} {PROGRAM_NAME}.py')
                 else:
-                    # Если файла T.py нет, проверяем, вдруг он уже называется как нужно
                     if not os.path.exists(f"{PROGRAM_NAME}.py"):
-                        raise Exception(f'{l("file")} T.py {l("not_found")} {l("in")} {l("archive")}!')
+                        raise Exception(f'{l("file")} T.py {l("not_found", SAU_LOCALIZATION)} {l("in", SAU_LOCALIZATION)} {l("archive", SAU_LOCALIZATION)}!')
 
-                SAU_GUI.after(0, lambda: [compilation_label.config(text=f'{l("compilation")} {l("in")} EXE...'), progress_bar.config(value=60)])
-                if not compiling_crowbar(): raise Exception(f'{l("error")} {l("during_recompilation")}')
-                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("copying_files")), progress_bar.config(value=90)])
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=f'{l("compilation", SAU_LOCALIZATION)} {l("in", SAU_LOCALIZATION)} EXE...'), progress_bar.config(value=60)])
+                if not compiling_crowbar():
+                    raise Exception(f'{l("error", SAU_LOCALIZATION)} {l("during_recompilation", SAU_LOCALIZATION)}')
+
+                SAU_GUI.after(0, lambda: [compilation_label.config(text=l("copying_files", SAU_LOCALIZATION)), progress_bar.config(value=90)])
 
                 def finalize():
-                    if copy_files():
-                        create_lnk(path_to_copy, RS())
+                    if copy_files(image_dir, exe_dest):
+                        create_lnk(exe_dest, RS())
                         progress_bar.config(value=100)
-                        compilation_label.config(text=l("adding_to_autorun"))
-                        if messagebox.askyesno(RS(), l("add_program_to_autorun")):
-                            add_to_autorun(path_to_copy)
-                        comment = f'{l("success")} {l("completed")}'
+                        compilation_label.config(text=l("adding_to_autorun", SAU_LOCALIZATION))
+                        if messagebox.askyesno(RS(), l("add_program_to_autorun", SAU_LOCALIZATION)):
+                            add_to_autorun(exe_dest)
+                        comment = f'{l("success", SAU_LOCALIZATION)} {l("completed", SAU_LOCALIZATION)}'
                         compilation_label.config(text=comment)
                         messagebox.showinfo(RS(), comment)
                     set_ui_state("normal")
@@ -670,22 +911,19 @@ def crowbar_settings(current_theme):
                 SAU_GUI.after(0, finalize)
 
             except Exception as e:
-                messagebox.showerror(RS(), f'{l("error")} {l("during_recompilation")}:\n{e}')
-                compilation_label.config(text=f'{l("error")} {l("during_recompilation")}')
+                messagebox.showerror(RS(), f'{l("error", SAU_LOCALIZATION)} {l("during_recompilation", SAU_LOCALIZATION)}:\n{e}')
+                compilation_label.config(text=f'{l("error", SAU_LOCALIZATION)} {l("during_recompilation", SAU_LOCALIZATION)}')
                 progress_bar.config(value=0)
                 set_ui_state("normal")
 
         threading.Thread(target=run_compilation, daemon=True).start()
 
     def delete_cache():
-        if not messagebox.askyesno(RS(), l("delete_compiling_cache")):
+        if not messagebox.askyesno(RS(), l("delete_compiling_cache", SAU_LOCALIZATION)):
             return
 
         global config_log_path
-        # Файлы, которые нельзя удалять
-        protected_names = [f'{PROGRAM_NAME}.exe", "config.py', config_log_path]
-        
-        # Расширения-исключения
+        protected_names = [f"{PROGRAM_NAME}.exe", "config.py", config_log_path]
         protected_extensions = (".txt", ".log", ".exe")
 
         current_dir = os.getcwd()
@@ -700,38 +938,34 @@ def crowbar_settings(current_theme):
 
                 if item in ["dist", "build"] and os.path.isdir(item):
                     should_delete = True
-
                 elif item.endswith(".py"):
                     should_delete = True
-
                 elif item.endswith((".bin", ".pyd")):
                     should_delete = True
 
                 if should_delete:
-                    if delete_item(item): 
+                    if delete_item(item):
                         deleted_count += 1
 
-            comment = f'{l("clean_completed_deleted_objects")}: {deleted_count}'
+            comment = f'{l("clean_completed_deleted_objects", SAU_LOCALIZATION)}: {deleted_count}'
             logger.info(f"SAU - {comment}")
             messagebox.showinfo(RS(), comment)
-        except Exception as e:
-            logger.exception(f'SAU - {l("clean_cache_error")}')
-            messagebox.showerror(RS(), l("clean_cache_error"))
+        except Exception:
+            logger.exception(f'SAU - {l("clean_cache_error", SAU_LOCALIZATION)}')
+            messagebox.showerror(RS(), l("clean_cache_error", SAU_LOCALIZATION))
 
     status_frame = ttk.Frame(frame)
     status_frame.pack(fill="x", side=tk.BOTTOM, pady=5)
 
-    compilation_label = ttk.Label(status_frame, text=l("ready"))
+    compilation_label = ttk.Label(status_frame, text=l("ready", SAU_LOCALIZATION))
     compilation_label.pack(side=tk.TOP, anchor="w", padx=5)
 
     progress_bar = ttk.Progressbar(status_frame, orient="horizontal", mode="determinate")
     progress_bar.pack(fill="x", padx=5, pady=2)
     progress_bar["value"] = 0
 
-    # Список всех кнопок для быстрого управления доступом
     action_buttons = []
 
-    # Переключает активность всех кнопок управления
     def set_ui_state(state="normal"):
         for btn in action_buttons:
             btn.config(state=state)
@@ -739,85 +973,96 @@ def crowbar_settings(current_theme):
     def open_current_dir():
         try:
             os.startfile(os.getcwd())
-        except Exception as e:
-            logger.exception(f'{l("open_error")} {l("dir")}')
+        except Exception:
+            logger.exception(f'{l("open_error", SAU_LOCALIZATION)} {l("dir", SAU_LOCALIZATION)}')
 
     def open_log_file():
         try:
             if os.path.exists(config_log_path):
                 os.startfile(config_log_path)
             else:
-                messagebox.showwarning(RS(), f'{l("not_found")} {l("log")}')
-        except Exception as e:
-            logger.exception(f'{l("open_error")} {l("log")}')
+                messagebox.showwarning(RS(), f'{l("not_found", SAU_LOCALIZATION)} {l("log", SAU_LOCALIZATION)}')
+        except Exception:
+            logger.exception(f'{l("open_error", SAU_LOCALIZATION)} {l("log", SAU_LOCALIZATION)}')
 
     button_frame = ttk.Frame(frame)
     button_frame.pack(pady=5)
 
-    export_button = ttk.Button(button_frame, text=l("export"), command=lambda:backup_settings(export=True))
+    export_button = ttk.Button(button_frame, text=l("export", SAU_LOCALIZATION), command=lambda: backup_settings(export=True))
     export_button.grid(row=0, column=0, padx=3, pady=2)
-    
-    import_button = ttk.Button(button_frame, text=l("import"), command=lambda:read_config(True))
+
+    import_button = ttk.Button(button_frame, text=l("import", SAU_LOCALIZATION), command=lambda: read_config(True))
     import_button.grid(row=0, column=1, padx=3, pady=2)
 
-    delete_cache_button = ttk.Button(button_frame, text=l("delete_cache"), command=delete_cache)
+    delete_cache_button = ttk.Button(button_frame, text=l("delete_cache", SAU_LOCALIZATION), command=delete_cache)
     delete_cache_button.grid(row=0, column=2, padx=3, pady=2)
 
-    apply_button = ttk.Button(button_frame, text=l("apply"), command=apply_settings)
+    apply_button = ttk.Button(button_frame, text=l("apply", SAU_LOCALIZATION), command=apply_settings)
     apply_button.grid(row=0, column=3, padx=3, pady=2)
 
-    open_dir_button = ttk.Button(button_frame, text=f'{l("open")} {l("dir")}', command=open_current_dir)
+    open_dir_button = ttk.Button(button_frame, text=f'{l("open", SAU_LOCALIZATION)} {l("dir", SAU_LOCALIZATION)}', command=open_current_dir)
     open_dir_button.grid(row=1, column=0, columnspan=2, padx=3, pady=2, sticky="ew")
 
-    open_log_button = ttk.Button(button_frame, text=f'{l("open")} {l("log")}', command=open_log_file)
+    open_log_button = ttk.Button(button_frame, text=f'{l("open", SAU_LOCALIZATION)} {l("log", SAU_LOCALIZATION)}', command=open_log_file)
     open_log_button.grid(row=1, column=2, columnspan=2, padx=3, pady=2, sticky="ew")
 
-    # Сохраняем ссылки для управления состоянием
     action_buttons.extend([
-        export_button, import_button, delete_cache_button, 
+        export_button, import_button, delete_cache_button,
         apply_button, open_dir_button, open_log_button
     ])
 
-    # Обновляем геометрию, чтобы скроллбар работал корректно
     frame.update_idletasks()
     canvas.config(scrollregion=canvas.bbox("all"))
 
     SAU_GUI.mainloop()
 
-def SAU(current_theme):
-    if messagebox.askyesno(RS(), l("sau_start_text")):
-        global PROGRAM_NAME, ARCHIVE_PASSWORD
-        SETTINGS_BACKUP_PREFIX = "settings_backup"
-        #ARCHIVE_PATH = "crowbar_code.zip"
-        ARCHIVE_PASSWORD = b"0000"
-        PROGRAM_NAME = simpledialog.askstring(title=RS(), prompt=l("enter_program_name"))
-        if not os.path.isfile("icon\\T_icon.ico"):
-            messagebox.showinfo(RS(), l("icon_not_found"))
-            ICON_PATH = filedialog.askopenfilename(title=RS(), filetypes=[("Иконка программы", "*.ico*")])
-            if ICON_PATH:
-                COMPILING_COMMAND = f"python -m nuitka --follow-imports --standalone --windows-console-mode=disable --onefile --enable-plugin=tk-inter --windows-icon-from-ico={ICON_PATH} --lto=no --mingw64 {PROGRAM_NAME}.py"
-            else:
-                COMPILING_COMMAND = f"python -m nuitka --follow-imports --standalone --windows-console-mode=disable --onefile --enable-plugin=tk-inter --lto=no --mingw64 {PROGRAM_NAME}.py"
-        else:
-            COMPILING_COMMAND = f"python -m nuitka --follow-imports --standalone --windows-console-mode=disable --onefile --enable-plugin=tk-inter --windows-icon-from-ico=icon\\T_icon.ico --lto=no --mingw64 {PROGRAM_NAME}.py"
 
-        global ARCHIVE_PATH
-        ARCHIVE_PATH = filedialog.askopenfilename(title=RS(), filetypes=[("Zip Архивы", "*.zip*")])
-        extract_archive(ARCHIVE_PATH)
-        try:
-            crowbar_settings(current_theme)
-        except Exception as e:
-            logger.exception(l("sau_critical_error"))
-    else:
-        return
+
+def SAU(current_theme):
+    global ARCHIVE_PASSWORD
+    ARCHIVE_PASSWORD = b"0000"
+
+    def select_language():
+        result = {"lang": "ru"}
+        SL = tk.Tk()
+        SL.title(RS())
+        apply_global_theme(SL, current_theme)
+
+        ttk.Label(SL, text="Select language:").pack(padx=15, pady=(12, 6))
+        lang_var = tk.StringVar(value="ru")
+        for lang in ["(ru) Русский", "(ua) Українська", "(en) English"]:
+            ttk.Radiobutton(SL, text=lang, variable=lang_var, value=lang[1:3]).pack(anchor=tk.W, padx=20)
+
+        def confirm():
+            result["lang"] = lang_var.get()
+            SL.destroy()
+
+        ttk.Button(SL, text="OK", command=confirm).pack(pady=12)
+        SL.protocol("WM_DELETE_WINDOW", confirm)
+        SL.mainloop()
+        return result["lang"]
+
+    global CURRENT_LOCALIZATION, SAU_LOCALIZATION
+    SAU_LOCALIZATION = select_language()
+    CURRENT_LOCALIZATION = SAU_LOCALIZATION
+
+    try:
+        crowbar_settings(current_theme)
+    except:
+        logger.exception(l("sau_critical_error", SAU_LOCALIZATION))
+
+
 
 if __name__ == "__main__":
     root = tk.Tk()
     root.withdraw()
     from elevate import elevate
     elevate()
-    config_log_path = simpledialog.askstring(title=RS(), prompt=l("enter_log_name"))
+    config_log_path = simpledialog.askstring(title=RS(), prompt=l("enter_log_name", SAU_LOCALIZATION))
     if config_log_path:
         logger.add(config_log_path, format="{time} {level} {message}", rotation="10 MB", compression="zip")
     current_theme = THEME[DEFAULT_THEME]
     SAU(current_theme)
+else:
+    from config import LOG_PATH
+    config_log_path = LOG_PATH

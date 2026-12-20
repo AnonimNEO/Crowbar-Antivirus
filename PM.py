@@ -103,7 +103,8 @@ def action_process_by_name(name, action="suspend", DEBUG_MODE=False):
         import psutil
         from EC import EC
     except:
-        pass
+        from OF import Psutil
+        psutil = Psutil
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             if proc.info["name"] == name:

@@ -8,7 +8,7 @@
 # Copyleft 🄯 NEO Organization, Departament K 2024 - 2026
 # Coded by AnonimNEO (Github)
 
-SCARECROW_PROTECTION_VERSION = "0.3.20 Beta"
+SCARECROW_PROTECTION_VERSION = "0.3.21 Beta"
 
 def SP(RUN_IN_RECOVERY=False, current_disc_r=False, current_theme=False, DEBUG_MODE=False):
     # Интерфейс
@@ -323,7 +323,7 @@ def SP(RUN_IN_RECOVERY=False, current_disc_r=False, current_theme=False, DEBUG_M
 
             def create_file(self, path):
                 try:
-                    with open(path, "w"):
+                    with open(path, "w", encoding="utf-8"):
                         pass
                     logger.info(f'SP - {l("create_file")}: {path}')
                 except OSError as e:

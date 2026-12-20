@@ -38,7 +38,7 @@ from languages import l
 from config import ENCRYPT_LOGS, PROGRAM_AUTHENTICATION_CLYTH, LOG_PATH, T_LOG_TXT, THEME, DEFAULT_USER_NAME
 
 global load_bush
-OTHER_FUNCTION_VERSION = "0.16.2 Beta"
+OTHER_FUNCTION_VERSION = "0.16.3 Beta"
 
 # Глобальные имена загруженных кустов
 loaded_hive_names = {"SYSTEM": "Offline_SYSTEM", "SOFTWARE": "Offline_SOFTWARE", "USER": "Offline_USER"}
@@ -808,7 +808,7 @@ def decoy_mode(cycle=False, debug=True):
                     file_path = RS("file", d)
                     fake_files.append(file_path)
                     try:
-                        with open(file_path, "w") as file:
+                        with open(file_path, "w", encoding="utf-8") as file:
                             file.write(RS("data"))
                         if debug:
                             logger.debug(f"create - {f}")
@@ -1008,7 +1008,7 @@ def enable_debug_mode():
 
 
 def reg_file(reg_file, reg_code):
-    with open(reg_file, "w") as reg:
+    with open(reg_file, "w", encoding="utf-8") as reg:
         reg.write(reg_code)
     try:
         os.startfile(reg_file)

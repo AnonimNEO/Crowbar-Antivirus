@@ -96,7 +96,7 @@ try:
 except:
     not_tkinter = True
     logger.exception(f'T - {l("import_error")} tkinter')
-    with open('fatal_error.txt', 'w') as f:
+    with open("fatal_error.txt", "w", encoding="utf-8") as f:
         f.write(f'{l("fatal_error")} {l("in_start_crowbar")}')
     os.startfile('fatal_error.txt')
 
@@ -235,7 +235,7 @@ except:
     logger.exception(f'T - {l("component_import_error")} ClearCache')
 
 try:
-    from config import LOG_PATH, T_LOG_TXT, THEME, DEFAULT_THEME, PROGRAM_AUTHENTICATION_CLYTH, START_INTERFACE, START_CASH, START_LP, DOCUMENTATION_HTML
+    from config import LOG_PATH, T_LOG_TXT, THEME, DEFAULT_THEME, PROGRAM_AUTHENTICATION_CLYTH, START_INTERFACE, START_CASH, START_LP
     import config
 except:
     not_config = True
@@ -443,7 +443,7 @@ except:
     logger.exception(f'T - {l("checking_damage_error")}')
 
 global DEBUG_MODE
-TREY_VERSION = "2.5.8 Beta"
+TREY_VERSION = "2.5.11 Beta"
 ON_BOARD_PC_VERSION = l("not_stable")
 DEBUG_MODE = False
 
@@ -633,7 +633,7 @@ def Crowbar():
                         UNLOCK_ALL_VERSION,
                         USER_MANAGER_VERSION
                     ), "AP"),
-                    #create_menu_item(not_b, l("documentation"), lambda: run_component(B, documentation_html), "B"),
+                    #create_menu_item(not_b, l("documentation"), lambda: run_component(B, DOCUMENTATION_HTML), "B"),
                     create_menu_item(not_tkinter, l("documentation"), documentation, "B"),
                     create_menu_item(not_sau, l("SAU"), lambda: run_component(SAU, current_theme), "SAU"),
                     create_menu_item(not_config, f'{l("pac")} - {PROGRAM_AUTHENTICATION_CLYTH}', pac, "config"),

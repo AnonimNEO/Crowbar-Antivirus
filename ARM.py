@@ -40,7 +40,7 @@ from PM import action_process_by_name
 from config import DEFAULT_THEME, DEFAULT_USER_NAME
 from OF import pac, get_current_disc, get_offline_reg_path, loaded_hive_names, apply_global_theme, extract_filename_from_path, create_menubar
 
-AUTORUN_MASTER_VERSION = "3.9.5 Beta"
+AUTORUN_MASTER_VERSION = "3.9.6 Beta"
 
 # Локальная локализация
 SERVICE_STATE_MAP = {
@@ -650,7 +650,7 @@ def ARM(RUN_IN_RECOVERY=False, current_theme="dark", DEBUG_MODE=False):
         def save_xml_task(tree, file_path):
             try:
                 # Windows Tasks часто требуют UTF-16 LE и BOM
-                with open(file_path, "wb") as f:
+                with open(file_path, "wb", encoding="utf-8") as f:
                     tree.write(f, encoding="utf-16", xml_declaration=True)
                 return True
             except:

@@ -26,12 +26,12 @@ from OF import apply_global_theme, run_component, data_reception
 from config import PROGRAM_AUTHENTICATION_CLYTH
 from languages import l
 
-EXIT_VERSION = "1.1.12 Beta"
+EXIT_VERSION = "1.1.13 Beta"
 DYRACHOK_PATH = r"C:\ProgramData\dyrachok.txt"
 
 def check_access_file():
     try:
-        with open(DYRACHOK_PATH, "r") as f:
+        with open(DYRACHOK_PATH, "r", encoding="utf-8") as f:
             content = f.read()
         if "debil" in content:
             logger.critical(f'E - {l("dyrachok_test_log_text")}.')
@@ -48,7 +48,7 @@ def check_access_file():
 def tiktok_question():
     if messagebox.askyesno(RS(), l("watch_tiktok?")):
         try:
-            with open(DYRACHOK_PATH, "w") as f:
+            with open(DYRACHOK_PATH, "w", encoding="utf-8") as f:
                 f.write("debil")
             messagebox.showinfo(RS(), l("dyrachok_test_text"))
         except Exception as e:
