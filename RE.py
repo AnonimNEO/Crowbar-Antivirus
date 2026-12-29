@@ -8,19 +8,23 @@
 # Copyleft 🄯 NEO Organization, Departament K 2024 - 2026
 # Coded by AnonimNEO (Github)
 
-import queue
-import threading
-import tkinter as tk
+# Интерфейс
 from tkinter import ttk, messagebox
-import winreg
+import tkinter as tk
+# Логирование
 from loguru import logger
+# Потоки для поиска
+import threading
+import queue
+# Работа с реестром
+import winreg
 
 from OF import apply_global_theme, pac, create_menubar
 from languages import l
 from RS import RS
 from config import THEME, DEFAULT_USER_NAME
 
-REGISTRY_EDITOR_VERSION = "0.4.10 Beta"
+REGISTRY_EDITOR_VERSION = "0.4.11 Beta"
 
 ROOT_KEYS = {
     "HKEY_CLASSES_ROOT": winreg.HKEY_CLASSES_ROOT,
@@ -155,6 +159,7 @@ def parse_data(text, value_type):
     return bytes.fromhex(text) # REG_BINARY и прочие типы
 
 
+
 def ask_value(master, name="", value_type=winreg.REG_SZ, data_text="",
               new=False, value=None):
     result = {}
@@ -167,7 +172,7 @@ def ask_value(master, name="", value_type=winreg.REG_SZ, data_text="",
     win.transient(master)
     win.resizable(False, False)
 
-    frame = ttk.Frame(win, padding=10)
+    frame = tk.Frame(win, padx=10, pady=10)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(1, weight=1)
 
@@ -175,25 +180,24 @@ def ask_value(master, name="", value_type=winreg.REG_SZ, data_text="",
     type_var = tk.StringVar(value=type_name(value_type))
     data_var = tk.StringVar(value=data_text)
 
-    ttk.Label(frame, text=f'{l("name")}:').grid(row=0, column=0, sticky="w", pady=3)
-    name_entry = ttk.Entry(frame, textvariable=name_var, width=50,
-                           state="normal" if new else "readonly")
+    tk.Label(frame, text=f'{l("name")}:').grid(row=0, column=0, sticky="w", pady=3)
+    name_entry = tk.Entry(frame, textvariable=name_var, width=50,
+                          state="normal" if new else "readonly")
     name_entry.grid(row=0, column=1, sticky="ew", pady=3)
 
-    ttk.Label(frame, text=f'{l("type")}:').grid(row=1, column=0, sticky="w", pady=3)
-    type_box = ttk.Combobox(frame, textvariable=type_var,
-                            values=[label for label, _ in EDITABLE_TYPES],
-                            state="readonly" if new else "disabled")
-    type_box.grid(row=1, column=1, sticky="ew", pady=3)
+    tk.Label(frame, text=f'{l("type")}:').grid(row=1, column=0, sticky="w", pady=3)
+    type_box = tk.OptionMenu(frame, type_var, *[label for label, _ in EDITABLE_TYPES])
+    type_box.config(width=20, state="normal" if new else "disabled")
+    type_box.grid(row=1, column=1, sticky="w", pady=3)
 
-    ttk.Label(frame, text=f'{l("meaning")}:').grid(row=2, column=0, sticky="w", pady=3)
-    data_entry = ttk.Entry(frame, textvariable=data_var, width=50)
+    tk.Label(frame, text=f'{l("meaning")}:').grid(row=2, column=0, sticky="w", pady=3)
+    data_entry = tk.Entry(frame, textvariable=data_var, width=50)
     data_entry.grid(row=2, column=1, sticky="ew", pady=3)
     data_entry.focus_set()
     data_entry.icursor("end")
 
-    ttk.Label(frame, text=f'{l("separate_string")} "|". {l("binary_data")}',
-              foreground="gray").grid(row=3, column=1, sticky="w")
+    tk.Label(frame, text=f'{l("separate_string")} "|". {l("binary_data")}',
+             fg="gray").grid(row=3, column=1, sticky="w")
 
     def ok(_event=None):
         try:
@@ -209,10 +213,10 @@ def ask_value(master, name="", value_type=winreg.REG_SZ, data_text="",
     def cancel(_event=None):
         win.destroy()
 
-    buttons = ttk.Frame(frame)
+    buttons = tk.Frame(frame)
     buttons.grid(row=4, column=0, columnspan=2, sticky="e", pady=(10, 0))
-    ttk.Button(buttons, text=l("ok"), command=ok).pack(side="left", padx=(0, 6))
-    ttk.Button(buttons, text=l("cancel"), command=cancel).pack(side="left")
+    tk.Button(buttons, text=l("ok"), command=ok, width=10).pack(side="left", padx=(0, 6))
+    tk.Button(buttons, text=l("cancel"), command=cancel, width=10).pack(side="left")
 
     win.bind("<Return>", ok)
     win.bind("<Escape>", cancel)
@@ -310,39 +314,39 @@ class RegistryEditor:
         self.RE_GUI.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build_ui(self):
-        toolbar = ttk.Frame(self.RE_GUI, padding=6)
+        toolbar = tk.Frame(self.RE_GUI, padx=6, pady=6)
         toolbar.pack(fill="x")
 
-        ttk.Label(toolbar, text="Раздел:").pack(side="left")
-        path_entry = ttk.Entry(toolbar, textvariable=self.path_var)
+        tk.Label(toolbar, text="Раздел:").pack(side="left")
+        path_entry = tk.Entry(toolbar, textvariable=self.path_var)
         path_entry.pack(side="left", fill="x", expand=True, padx=6)
         path_entry.bind("<Return>", lambda _e: self.open_path())
-        ttk.Button(toolbar, text="Открыть", command=self.open_path).pack(side="left")
+        tk.Button(toolbar, text="Открыть", command=self.open_path).pack(side="left")
 
-        searchbar = ttk.Frame(self.RE_GUI, padding=(6, 0, 6, 6))
-        searchbar.pack(fill="x")
+        searchbar = tk.Frame(self.RE_GUI, padx=6, pady=0)
+        searchbar.pack(fill="x", pady=(0, 6))
 
-        ttk.Label(searchbar, text="Поиск:").pack(side="left")
-        search_entry = ttk.Entry(searchbar, textvariable=self.search_var)
+        tk.Label(searchbar, text="Поиск:").pack(side="left")
+        search_entry = tk.Entry(searchbar, textvariable=self.search_var)
         search_entry.pack(side="left", fill="x", expand=True, padx=6)
         search_entry.bind("<Return>", lambda _e: self.start_search())
 
-        self.search_button = ttk.Button(
+        self.search_button = tk.Button(
             searchbar, text="Искать (пустой раздел = все)", command=self.start_search
         )
         self.search_button.pack(side="left")
 
-        self.stop_button = ttk.Button(searchbar, text="Стоп", command=self.stop_search)
+        self.stop_button = tk.Button(searchbar, text="Стоп", command=self.stop_search,
+                                    state="disabled")
         self.stop_button.pack(side="left", padx=(6, 0))
-        self.stop_button.state(["disabled"])
 
-        panes = ttk.PanedWindow(self.RE_GUI, orient="horizontal")
+        panes = tk.PanedWindow(self.RE_GUI, orient="horizontal", sashwidth=5)
         panes.pack(fill="both", expand=True, padx=6, pady=4)
 
-        left = ttk.Frame(panes)
-        right = ttk.Frame(panes)
-        panes.add(left, weight=1)
-        panes.add(right, weight=3)
+        left = tk.Frame(panes)
+        right = tk.Frame(panes)
+        panes.add(left, stretch="always")
+        panes.add(right, stretch="always")
 
         self.tree = ttk.Treeview(left, show="tree")
         self.tree.pack(fill="both", expand=True)
@@ -358,7 +362,7 @@ class RegistryEditor:
         self.values.column("type", width=130, anchor="w")
         self.values.column("data", width=500, anchor="w")
 
-        vsb = ttk.Scrollbar(right, orient="vertical", command=self.values.yview)
+        vsb = tk.Scrollbar(right, orient="vertical", command=self.values.yview)
         self.values.configure(yscrollcommand=vsb.set)
         self.values.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
@@ -367,7 +371,8 @@ class RegistryEditor:
         self.values.bind("<Button-3>", self._on_values_right_click)
         self._build_context_menu()
 
-        status = ttk.Label(self.RE_GUI, textvariable=self.status_var, anchor="w", padding=5)
+        status = tk.Label(self.RE_GUI, textvariable=self.status_var, anchor="w",
+                        padx=5, pady=5, bd=1, relief="sunken")
         status.pack(fill="x")
 
     def _populate_roots(self):
@@ -627,12 +632,8 @@ class RegistryEditor:
             self.RE_GUI.after(self.POLL_MS, self._poll_search)
 
     def _set_searching(self, running):
-        if running:
-            self.search_button.state(["disabled"])
-            self.stop_button.state(["!disabled"])
-        else:
-            self.search_button.state(["!disabled"])
-            self.stop_button.state(["disabled"])
+        self.search_button.config(state="disabled" if running else "normal")
+        self.stop_button.config(state="normal" if running else "disabled")
 
     def _on_close(self):
         if self.cancel_event:
@@ -641,13 +642,19 @@ class RegistryEditor:
 
 
 
-def RE(RUN_IN_RECOVERY=False, current_theme=False, DEBUG_MODE=False):
+def RE(RUN_IN_RECOVERY=False, current_theme=None, DEBUG_MODE=False):
+    if current_theme is None:
+        from config import THEME, DEFAULT_THEME
+        current_theme = THEME[DEFAULT_THEME]
+
+    RE_GUI = tk.Tk()
+    apply_global_theme(RE_GUI, current_theme)
+
     if RUN_IN_RECOVERY:
         messagebox.showwarning(RS(), l("RE_warning"))
-    RE_GUI = tk.Tk()
+
     RegistryEditor(RE_GUI)
     RE_GUI.title(RS())
-    apply_global_theme(RE_GUI, current_theme)
     create_menubar(RE_GUI, RUN_IN_RECOVERY, DEBUG_MODE=DEBUG_MODE)
     RE_GUI.mainloop()
 

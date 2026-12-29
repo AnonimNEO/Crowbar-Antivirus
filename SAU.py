@@ -44,15 +44,29 @@ from languages import l
 from OF import run_command, apply_global_theme
 # Случайные заголовки
 from RS import RS
+import sys
+import importlib.util
+SETTINGS_AND_UPDATE_VERSION = "1.5.9 Beta"
 
-SETTINGS_AND_UPDATE_VERSION = "1.5.8 Beta"
-
-PYTHON_VERSION = "3.12.8"
-PYTHON_LIBRARIES = ["pywin32", "loguru", "nuitka", "psutil", "pystray", "ordered-set"]
+PYTHON_VERSION = "3.12.10"
+PYTHON_LIBRARIES = ["pywin32", "loguru", "nuitka", "psutil", "pystray", "ordered-set", "watchdog", "cryptography"]
 PYTHON_NAME_RE = re.compile(r"^Python 3(\.\d+)*(\s|$)")
 F_COMMENT_RE = re.compile(r"""^#\s*(f(['"]).*\2)\s*$""")
 ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)\s*=")
 SETTINGS_BACKUP_PREFIX = "crowbar_settings"
+
+def get_base_dir():
+    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        return os.path.dirname(os.path.abspath(sys.argv[0]))
+    return os.path.dirname(os.path.abspath(__file__))
+
+BASE_DIR = get_base_dir()
+CONFIG_PATH = os.path.join(BASE_DIR, "config.py")
+
+def config_exists():
+    return os.path.isfile(CONFIG_PATH)
+
+
 
 def get_python_target_dir(arch):
     major, minor = PYTHON_VERSION.split(".")[:2]
@@ -228,12 +242,17 @@ def save_settings(settings_data, config_comments=None):
 
 
 def backup_settings(export=False):
+    if not config_exists():
+        msg = f'{l("not_found", SAU_LOCALIZATION)}: config.py'
+        logger.warning(f'SAU - {msg}')
+        if export:
+            messagebox.showwarning(RS(), msg)
+        return None
     try:
         global SETTINGS_BACKUP_PREFIX
         backup_filename = f"{SETTINGS_BACKUP_PREFIX}{datetime.now().strftime('%d%m%Y_%H%M%S')}.py"
         backup_filepath = os.path.join(os.path.expanduser("~"), "Desktop", backup_filename)
-
-        shutil.copy("config.py", backup_filepath)
+        shutil.copy(CONFIG_PATH, backup_filepath)
 
         logger.info(f'SAU - {l("settings_backup_created_ob_path", SAU_LOCALIZATION)}: {backup_filepath}')
 
@@ -530,15 +549,20 @@ def create_input_widget(frame, variable_name, variable_type, default_value, row_
 
 
 
-def read_config():
-    """Возвращает словарь {имя_переменной: текст_для_интерфейса}.
+def _localize(key, *args):
+    return l(key, SAU_LOCALIZATION)
 
-    Формат комментариев над переменной:
-        # f'{l("install")} {l("python")}' <- f-строка, вычисляется программой
-        # Установка питона для компиляции... <- комментарий для разработчиков, программа не трогает
-        python = "3.12.8" <- переменная и её значение"""
-    with open("config.py", encoding="utf-8") as f:
-        lines = [line.rstrip("\n") for line in f]
+def read_config():
+    """Возвращает {имя_переменной: текст_для_интерфейса}. Если config.py нет, возвращает {}."""
+    if not config_exists():
+        logger.warning(f'SAU - {l("not_found", SAU_LOCALIZATION)}: config.py')
+        return {}
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            lines = [line.rstrip("\n") for line in f]
+    except OSError:
+        logger.exception(f'SAU - {l("error", SAU_LOCALIZATION)}')
+        return {}
 
     result = {}
     for i, line in enumerate(lines):
@@ -547,7 +571,6 @@ def read_config():
             continue
         name = match.group(1)
 
-        # Собираем непрерывный блок комментариев непосредственно над переменной
         block = []
         j = i - 1
         while j >= 0 and lines[j].lstrip().startswith("#"):
@@ -555,16 +578,15 @@ def read_config():
             j -= 1
 
         text = ""
-        for comment in reversed(block): # ищем последнюю f-строку
+        for comment in reversed(block):
             f_match = F_COMMENT_RE.match(comment)
             if f_match:
-                expr = f_match.group(1)
                 try:
-                    text = ast.literal_eval(expr) if False else eval(expr, {"l": l, "__builtins__": {}}, {})
-                except:
+                    text = eval(f_match.group(1), {"__builtins__": {}, "l": _localize}, {})
+                except Exception:
                     logger.exception(f'SAU - {l("error", SAU_LOCALIZATION)}')
                     text = l("error", SAU_LOCALIZATION)
-                continue
+                break
 
         result[name] = text or name
     return result
@@ -572,8 +594,6 @@ def read_config():
 
 
 def crowbar_settings(current_theme):
-    config_comments = read_config()
-
     SAU_GUI = tk.Tk()
     SAU_GUI.title(RS())
     SAU_GUI.geometry("450x550")
@@ -596,6 +616,11 @@ def crowbar_settings(current_theme):
 
     frame = ttk.Frame(canvas)
     canvas_window_id = canvas.create_window((0, 0), window=frame, anchor="nw")
+
+    def on_frame_configure(event):
+        canvas.configure(scrollregion=canvas.bbox("all"))
+
+    frame.bind("<Configure>", on_frame_configure)
 
     def on_canvas_configure(event):
         canvas.itemconfig(canvas_window_id, width=event.width)
@@ -682,6 +707,14 @@ def crowbar_settings(current_theme):
 
         run_in_background(SAU_GUI, task, on_done)
 
+    def unpack_archive_task(archive_path):
+        if not archive_path or not os.path.isfile(archive_path):
+            raise FileNotFoundError(f'{l("archive", SAU_LOCALIZATION)} {archive_path} {l("not_found", SAU_LOCALIZATION)}')
+        with zipfile.ZipFile(archive_path, "r") as zip_ref:
+            zip_ref.extractall(os.getcwd(), pwd=ARCHIVE_PASSWORD)
+        logger.info(f'SAU - {l("archive", SAU_LOCALIZATION)} {archive_path} {l("success_unpacked", SAU_LOCALIZATION)}')
+        return True
+
     buttons_frame = ttk.Frame(build_tab)
     buttons_frame.pack(fill="x", padx=8, pady=(0, 8))
 
@@ -692,7 +725,17 @@ def crowbar_settings(current_theme):
     btn_libraries = ttk.Button(buttons_frame, text=f'{l("install", SAU_LOCALIZATION)} {l("libraries")}',
                                command=lambda: start_task(install_library, f'{l("libraries", SAU_LOCALIZATION)} {l("already_installed", SAU_LOCALIZATION)}'))
 
-    for btn in (btn_python_x32, btn_python_x64, btn_libraries):
+    def start_unpack():
+        archive = archive_var.get().strip()
+        if not archive:
+            messagebox.showwarning(RS(), l("specify_archive", SAU_LOCALIZATION))
+            return
+        start_task(lambda: unpack_archive_task(archive),
+                   f'{l("archive", SAU_LOCALIZATION)} {l("success_unpacked", SAU_LOCALIZATION)}')
+
+    btn_unpack = ttk.Button(buttons_frame, text=l("unpack_archive", SAU_LOCALIZATION), command=start_unpack)
+
+    for btn in (btn_python_x32, btn_python_x64, btn_libraries, btn_unpack):
         btn.pack(fill="x", pady=3)
         install_buttons.append(btn)
 
@@ -738,35 +781,53 @@ def crowbar_settings(current_theme):
 
         return "str", var_name
 
-    row_counter = 0
-    for var_name, var_value in config.__dict__.items():
-        if var_name.startswith("__"):
-            continue
+    settings_built = False
 
-        if var_name in globals() or var_name in locals():
-            continue
+    def build_settings():
+        nonlocal settings_built
+        if settings_built:
+            return
+        settings_built = True
 
-        var_type, display_name = get_variable_type(var_name, var_value)
+        spec = importlib.util.spec_from_file_location("config_runtime", "config.py")
+        cfg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cfg)
+        config_values = vars(cfg)
+        config_comments = read_config()
 
-        actual_value = var_value.get("value", var_value) if isinstance(var_value, dict) and "value" in var_value else var_value
+        row_counter = 0
+        for var_name, var_value in config_values.items():
+            if var_name.startswith("__"):
+                continue
 
-        comment_text = config_comments.get(var_name, "")
-        if comment_text:
-            comment_label = ttk.Label(general_frame, text=comment_text, foreground="gray")
-            comment_label.grid(row=row_counter, column=0, columnspan=3, padx=5, pady=(2, 0), sticky=tk.W)
-            row_counter += 1
+            if var_name in globals() or var_name in locals():
+                continue
 
-        var, widget, error_label, row_increment_step = create_input_widget(
-            general_frame, display_name, var_type, actual_value, row_counter
-        )
-        widgets[var_name] = {
-            "widget": widget,
-            "var": var,
-            "type": var_type,
-            "error_label": error_label,
-            "comment": comment_text,
-        }
-        row_counter += row_increment_step
+            var_type, display_name = get_variable_type(var_name, var_value)
+
+            actual_value = var_value.get("value", var_value) if isinstance(var_value, dict) and "value" in var_value else var_value
+
+            comment_text = config_comments.get(var_name, "")
+            if comment_text:
+                comment_label = ttk.Label(general_frame, text=comment_text, foreground="gray")
+                comment_label.grid(row=row_counter, column=0, columnspan=3, padx=5, pady=(2, 0), sticky=tk.W)
+                row_counter += 1
+
+            var, widget, error_label, row_increment_step = create_input_widget(
+                general_frame, display_name, var_type, actual_value, row_counter
+            )
+            widgets[var_name] = {
+                "widget": widget,
+                "var": var,
+                "type": var_type,
+                "error_label": error_label,
+                "comment": comment_text,
+            }
+            row_counter += row_increment_step
+
+        frame.update_idletasks()
+        canvas.configure(scrollregion=canvas.bbox("all"))
+        canvas.yview_moveto(0)
 
     def delete_item(path):
         try:
@@ -869,8 +930,10 @@ def crowbar_settings(current_theme):
         def run_compilation():
             try:
                 SAU_GUI.after(0, lambda: [compilation_label.config(text=l("create_backup", SAU_LOCALIZATION)), progress_bar.config(value=10)])
-                if not backup_settings():
-                    raise Exception(l("create_backup_error", SAU_LOCALIZATION))
+                if config_exists():
+                    SAU_GUI.after(0, lambda: [compilation_label.config(text=l("create_backup", SAU_LOCALIZATION)), progress_bar.config(value=10)])
+                    if not backup_settings():
+                        raise Exception(l("create_backup_error", SAU_LOCALIZATION))
 
                 SAU_GUI.after(0, lambda: [compilation_label.config(text=l("save_settings", SAU_LOCALIZATION)), progress_bar.config(value=25)])
                 if not save_settings(settings_data, config_comments_to_save):
@@ -954,7 +1017,7 @@ def crowbar_settings(current_theme):
             logger.exception(f'SAU - {l("clean_cache_error", SAU_LOCALIZATION)}')
             messagebox.showerror(RS(), l("clean_cache_error", SAU_LOCALIZATION))
 
-    status_frame = ttk.Frame(frame)
+    status_frame = ttk.Frame(general_tab)
     status_frame.pack(fill="x", side=tk.BOTTOM, pady=5)
 
     compilation_label = ttk.Label(status_frame, text=l("ready", SAU_LOCALIZATION))
@@ -985,7 +1048,7 @@ def crowbar_settings(current_theme):
         except Exception:
             logger.exception(f'{l("open_error", SAU_LOCALIZATION)} {l("log", SAU_LOCALIZATION)}')
 
-    button_frame = ttk.Frame(frame)
+    button_frame = ttk.Frame(general_tab)
     button_frame.pack(pady=5)
 
     export_button = ttk.Button(button_frame, text=l("export", SAU_LOCALIZATION), command=lambda: backup_settings(export=True))
@@ -1013,6 +1076,28 @@ def crowbar_settings(current_theme):
 
     frame.update_idletasks()
     canvas.config(scrollregion=canvas.bbox("all"))
+
+    def on_tab_changed(event):
+        current = notebook.select()
+        if current == str(general_tab):
+            if not os.path.isfile("config.py"):
+                messagebox.showwarning(RS(), l("config_not_found", SAU_LOCALIZATION))
+                notebook.select(build_tab)
+                return
+            build_settings()
+
+    notebook.bind("<<NotebookTabChanged>>", on_tab_changed)
+
+    def ask_archive_on_start():
+        if archive_var.get().strip() and os.path.isfile(archive_var.get().strip()):
+            return
+        path = filedialog.askopenfilename(parent=SAU_GUI,
+                                          filetypes=[(f'ZIP {l("archive", SAU_LOCALIZATION)}', "*.zip")])
+        if path:
+            archive_var.set(os.path.normpath(path))
+            start_unpack()
+
+    SAU_GUI.after(200, ask_archive_on_start)
 
     SAU_GUI.mainloop()
 
