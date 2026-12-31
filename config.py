@@ -4,7 +4,7 @@ CURRENT_LOCALIZATION = "ru"
 
 # f'{l("total_code_line")}'
 # Общее количество строчек кода
-ALL_LINE = "~13000"
+ALL_LINE = "~15000"
 
 # f'{l("dir")} {l("for")} {l("logs")}'
 # Каталог для логов
@@ -28,7 +28,7 @@ T_LOG_TXT = "Crawbar_log.txt"
 
 # f'{l("encryption_key")}'
 # Ключ Шифрования
-CLYTH = "636161636"
+CLYTH = "04219421412"
 
 # f'{l("pac")} ({l("pac_transcript")})'
 # (КПП) Ключ подлинности программы

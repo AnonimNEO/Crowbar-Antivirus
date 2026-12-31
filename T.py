@@ -5,7 +5,7 @@
 # ПРИ РАСПРОСТРАНЕНИИ ПРОГРАММЫ ВЫ ОБЯЗАНЫ ПРЕДОСТАВИТЬ ВСЕ ТЕЖЕ ПРАВА ПОЛЬЗОВАТЕЛЮ ЧТО И МЫ ВАМ, А ТАКЖЕ ЛИЦЕНЗИЯ GPL v3
 # Прочитать полную версию лицензии вы можете по ссылке Фонда Свободного Программного Обеспечения - https://www.gnu.org/licenses/gpl-3.0.html
 # Или в файле COPYING.txt в архиве с установщиком
-# Copyleft 🄯 NEO Organization, Departament K 2024 - 2026
+# Copyleft 🄯 NEO Organization, Departament K 2024 - 2027
 # Coded by AnonimNEO (Github)
 
 # Локализация
@@ -443,7 +443,7 @@ except:
     logger.exception(f'T - {l("checking_damage_error")}')
 
 global DEBUG_MODE
-TREY_VERSION = "2.5.12 Beta"
+TREY_VERSION = "2.5.13 Beta"
 ON_BOARD_PC_VERSION = l("not_stable")
 DEBUG_MODE = False
 
@@ -719,4 +719,3 @@ if __name__ == "__main__":
         logger.exception(comment)
         if messagebox.askyesno(RS(), f'{comment}:\n{e}\n\n{l("restart_program")}?'):
             Crowbar()
-

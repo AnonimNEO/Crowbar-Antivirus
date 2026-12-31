@@ -1,5 +1,5 @@
 from config import ALL_LINE, PROGRAM_AUTHENTICATION_CLYTH, CURRENT_LOCALIZATION
-years_copyleft = "2024 - 2026"
+years_copyleft = "2024 - 2027"
 
 # Локализации
 localizations = {
