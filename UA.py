@@ -6,7 +6,7 @@
 # Прочитать полную версию лицензии вы можете по ссылке Фонда Свободного Программного Обеспечения - https://www.gnu.org/licenses/gpl-3.0.html
 # Или в файле COPYING.txt в архиве с установщиком
 # Copyleft 🄯 NEO Organization, Departament K 2024 - 2027
-# Coded by AnonimNEO (Github)
+# Coded by AnonimNEO (Github or Codeberg)
 
 # Интерфейс
 from tkinter import messagebox
